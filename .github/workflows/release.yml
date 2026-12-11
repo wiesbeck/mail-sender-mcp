@@ -12,6 +12,10 @@ on:
         description: Push the image to GHCR and create a draft GitHub Release
         default: false
         type: boolean
+      existing_digest:
+        description: Resume a private release from its existing GHCR index digest
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -59,6 +63,7 @@ jobs:
           echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mail-sender-mcp" >> "$GITHUB_OUTPUT"
 
   check:
+    if: inputs.existing_digest == ''
     needs: source
     runs-on: ubuntu-24.04
     strategy:
@@ -99,7 +104,10 @@ jobs:
         run: bash scripts/smoke-container.sh mail-sender-mcp:ci "$PLATFORM"
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    if: >-
+      ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish
+          && needs.source.result == 'success'
+          && (needs.check.result == 'success' || (needs.check.result == 'skipped' && inputs.existing_digest != '')) }}
     needs: [source, check]
     runs-on: ubuntu-24.04
     permissions:
@@ -123,8 +131,10 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Check version before publishing
+      - name: Resolve release image
+        id: existing
         env:
+          EXISTING_DIGEST: ${{ inputs.existing_digest }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tagged_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
@@ -132,12 +142,24 @@ jobs:
             echo 'The release tag no longer points at the verified commit.' >&2
             exit 1
           fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
-             docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" >/dev/null 2>&1; then
-            echo 'This version already has a GitHub Release or container image.' >&2
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'This version already has a GitHub Release.' >&2
+            exit 1
+          fi
+          if [[ -n "$EXISTING_DIGEST" ]]; then
+            [[ "$EXISTING_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            tagged_digest=$(docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" --format '{{.Manifest.Digest}}')
+            if [[ "$tagged_digest" != "$EXISTING_DIGEST" ]]; then
+              echo 'The GHCR tag does not match the requested index digest.' >&2
+              exit 1
+            fi
+            echo "digest=$EXISTING_DIGEST" >> "$GITHUB_OUTPUT"
+          elif docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'This version already has a container image. Use existing_digest to resume.' >&2
             exit 1
           fi
       - name: Publish multi-platform image
+        if: inputs.existing_digest == ''
         id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -155,22 +177,28 @@ jobs:
           provenance: mode=min
       - name: Verify the registry image and both platform variants
         env:
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
         run: |
           [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          reference="$IMAGE@$IMAGE_DIGEST"
-          docker buildx imagetools inspect "$reference" --raw | jq -e '
+          index=$(docker buildx imagetools inspect "$IMAGE@$IMAGE_DIGEST" --raw)
+          jq -e '
             [.manifests[] | select(.platform.os == "linux") | .platform.architecture]
             | sort == ["amd64", "arm64"]
-          '
-          for platform in linux/amd64 linux/arm64; do
-            docker pull --platform "$platform" "$reference"
-            bash scripts/smoke-container.sh "$reference" "$platform"
+          ' <<< "$index"
+          for arch in amd64 arm64; do
+            platform_digest=$(jq -er --arg arch "$arch" '
+              .manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest
+            ' <<< "$index")
+            reference="$IMAGE@$platform_digest"
+            docker pull --platform "linux/$arch" "$reference"
+            image_revision=$(docker image inspect "$reference" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+            [[ "$image_revision" == "$REVISION" ]]
+            bash scripts/smoke-container.sh "$reference" "linux/$arch"
           done
       - name: Create GitHub Release draft with installation files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
         run: |
           tagged_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
           [[ "$tagged_revision" == "$REVISION" ]]

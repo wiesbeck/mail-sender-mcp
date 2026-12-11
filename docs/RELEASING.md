@@ -9,4 +9,4 @@ Der Workflow **Docker release** baut `linux/amd64` und `linux/arm64`. Pull Reque
 
 ## Wenn das Image bereits in GHCR liegt
 
-Wenn der Push erfolgreich war und der Release-Entwurf fehlt, ermittle den Digest aus dem Lauf. Prüfe die Plattformen und die Startprüfung für diesen Digest. Erstelle dann den Entwurf manuell mit den Dateien des geprüften Tags. Setze in der beigefügten `compose.example.yaml` die passende Image-Adresse ein. Für einen geänderten Build verwende einen neuen Versions-Tag.
+Wenn der Push erfolgreich war und der Release-Entwurf fehlt, ermittle den Image-Index-Digest aus dem Lauf. Starte **Docker release** erneut mit demselben Tag, `publish=true` und dem Index-Digest in `existing_digest`. Der Workflow prüft den Digest gegen den vorhandenen GHCR-Tag und testet beide Plattform-Images. Danach legt er den Entwurf an. Für einen geänderten Build verwende einen neuen Versions-Tag.
