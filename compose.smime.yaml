@@ -1,0 +1,9 @@
+services:
+  mail-sender:
+    volumes:
+      - type: bind
+        source: ${MAIL_SENDER_SIGNING_DIR:-./signing}
+        target: /run/mail-sender-signing
+        read_only: true
+        bind:
+          create_host_path: false

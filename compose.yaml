@@ -1,0 +1,34 @@
+services:
+  mail-sender:
+    image: ${MAIL_SENDER_IMAGE:-mail-sender-mcp:local}
+    build: .
+    command: ["python", "/app/container_server.py"]
+    environment:
+      MAIL_SENDER_CONFIG: /config/settings.yaml
+      REPLY_DRAFT_STATE_DB: /data/reply-drafts.sqlite3
+    volumes:
+      - ${MAIL_SENDER_CONFIG_FILE:-./config/settings.yaml}:/config/settings.yaml:ro
+      - mail_sender_data:/data
+    secrets:
+      - source: imap_password
+        target: imap-password
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  mail_sender_data:
+
+secrets:
+  imap_password:
+    file: ${MAIL_SENDER_IMAP_PASSWORD_FILE:-./secrets/imap-password}

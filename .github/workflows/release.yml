@@ -1,0 +1,201 @@
+name: Docker release
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag, for example v0.1.0 or v0.1.0-rc.1
+        required: true
+        type: string
+      publish:
+        description: Push the image to GHCR and create a draft GitHub Release
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mail-sender-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.resolve.outputs.revision }}
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve release source
+        id: resolve
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]]; then
+              echo 'Run Docker release from the default branch.' >&2
+              exit 1
+            fi
+            if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] ||
+               (( ${#RELEASE_TAG} > 128 )); then
+              echo 'Use a version tag such as v0.1.0 or v0.1.0-rc.1.' >&2
+              exit 1
+            fi
+            revision=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+            git merge-base --is-ancestor "$revision" HEAD
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/mail-sender-mcp" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: source
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: matrix.arch == 'amd64'
+        with:
+          python-version: "3.13"
+      - name: Run application tests
+        if: matrix.arch == 'amd64'
+        run: |
+          python -m pip install -r app/requirements.txt pytest
+          python -m pytest -q
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        if: matrix.arch == 'arm64'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          load: true
+          push: false
+          provenance: false
+          tags: mail-sender-mcp:ci
+      - name: Check container startup
+        env:
+          PLATFORM: linux/${{ matrix.arch }}
+        run: bash scripts/smoke-container.sh mail-sender-mcp:ci "$PLATFORM"
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: [source, check]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ${{ needs.source.outputs.image }}
+      RELEASE_TAG: ${{ inputs.tag }}
+      REVISION: ${{ needs.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.source.outputs.revision }}
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check version before publishing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tagged_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+          if [[ "$tagged_revision" != "$REVISION" ]]; then
+            echo 'The release tag no longer points at the verified commit.' >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1 ||
+             docker buildx imagetools inspect "$IMAGE:$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'This version already has a GitHub Release or container image.' >&2
+            exit 1
+          fi
+      - name: Publish multi-platform image
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.RELEASE_TAG }}
+          labels: |
+            org.opencontainers.image.title=Mail Sender MCP
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+            org.opencontainers.image.version=${{ env.RELEASE_TAG }}
+            org.opencontainers.image.licenses=MIT
+          sbom: true
+          provenance: mode=min
+      - name: Verify the registry image and both platform variants
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          reference="$IMAGE@$IMAGE_DIGEST"
+          docker buildx imagetools inspect "$reference" --raw | jq -e '
+            [.manifests[] | select(.platform.os == "linux") | .platform.architecture]
+            | sort == ["amd64", "arm64"]
+          '
+          for platform in linux/amd64 linux/arm64; do
+            docker pull --platform "$platform" "$reference"
+            bash scripts/smoke-container.sh "$reference" "$platform"
+          done
+      - name: Create GitHub Release draft with installation files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          tagged_revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+          [[ "$tagged_revision" == "$REVISION" ]]
+          assets=$(mktemp -d)
+          trap 'rm -rf "$assets"' EXIT
+          versioned_image="$IMAGE:$RELEASE_TAG"
+          awk -v image="$versioned_image" '
+            $1 == "image:" && index($0, "MAIL_SENDER_IMAGE:") { $0 = "    image: " image }
+            { print }
+          ' compose.example.yaml > "$assets/compose.example.yaml"
+          grep -Fx "    image: $versioned_image" "$assets/compose.example.yaml"
+          cat > "$assets/release-notes.md" <<EOF
+          Mail Sender MCP für Docker auf \`linux/amd64\` und \`linux/arm64\`.
+
+          Image: \`$versioned_image\`
+          Digest: \`$IMAGE_DIGEST\`
+
+          Kopiere die beigefügte Compose-Vorlage als \`compose.yaml\` in dein Docker-Projekt.
+          Die [Installationsanleitung]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/INSTALLATION.md)
+          beschreibt Direktzugriff, OpenAI-Tunnel und den optionalen SMTP-Versand.
+          EOF
+          options=(--draft --verify-tag --title "Mail Sender MCP $RELEASE_TAG")
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" "${options[@]}" --notes-file "$assets/release-notes.md" \
+            "$assets/compose.example.yaml" config.example.yaml config.send.example.yaml \
+            tunnel.example.yaml INSTALLATION.md LICENSE

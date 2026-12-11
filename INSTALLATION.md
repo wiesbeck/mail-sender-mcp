@@ -1,0 +1,45 @@
+# Mail Sender MCP installieren
+
+Du brauchst ein Docker-Compose-Projekt und ein IMAP-Konto mit Zugriff auf den Entwurfsordner. Die Installation verwendet das fertige Image aus dem GitHub-Release.
+
+## Docker-Projekt einrichten
+
+1. Lege in Docker ein Projekt an. Kopiere [`compose.example.yaml`](compose.example.yaml) von GitHub als `compose.yaml` in das Projekt. Die Vorlage aus den Release-Downloads enthält bereits die Image-Adresse. Wenn du die Vorlage aus dem Quellcode kopierst, trage unter `services.mail-sender.image` die Image-Adresse aus dem Release ein.
+2. Lege im Projektordner auf dem Docker-Host `config/` und `secrets/` an. Kopiere [`config.example.yaml`](config.example.yaml) nach `config/settings.yaml`. Trage IMAP-Host, Benutzer, Ordner und Absender ein. Verwende IMAP über TLS. Lege das IMAP-Passwort in `secrets/imap-password` ab.
+3. Konfiguriere unten den gewünschten MCP-Zugang. Speichere die Einstellungen und Secret-Dateien im Projektordner auf dem Docker-Host. Unter Linux müssen die eingebundenen Dateien für die UID oder GID 10001 lesbar sein, etwa mit Eigentümer 10001 und Dateimodus 0400.
+4. Stelle das Projekt in Docker bereit oder starte es im Projektordner mit `docker compose up -d`. Docker zieht das Image und legt das Volume `mail_sender_data` für die SQLite-Vorgangsdaten an. Erhalte dieses Volume bei Updates.
+
+Nach Änderungen an Einstellungen oder Secret-Dateien erstelle die betroffenen Container neu. Mit der Kommandozeile geht das über `docker compose up -d --force-recreate`. [Docker Compose](https://docs.docker.com/compose/intro/compose-application-model/)
+
+## Synology DiskStation DS218+
+
+Auf der DS218+ installierst du **Container Manager** aus dem Paket-Zentrum. Verwende DSM 7.2.1 oder neuer und eine dafür angebotene Container-Manager-Version. Das Image für die DS218+ verwendet `linux/amd64`. [Synology Container Manager](https://www.synology.com/de-de/dsm/packages/ContainerManager) · [Paket-Release-Notes](https://www.synology.com/en-global/releaseNote/ContainerManager)
+
+Wähle **Container Manager → Projekt → Erstellen**. Wähle als Pfad den vorbereiteten Ordner auf der DiskStation und füge die angepasste Compose-Datei im YAML-Editor ein oder lade sie hoch. `./config`, `./secrets` und bei Tunnelbetrieb `./tunnel.yaml` beziehen sich auf diesen Projektpfad. Starte das Projekt nach dem Speichern. [Synology Container Manager – Projekt](https://kb.synology.com/en-global/DSM/help/ContainerManager/docker_project)
+
+## Direktzugriff
+
+Der Direktzugriff ist in der Compose-Vorlage ausgewählt. Setze in `config/settings.yaml` den Eintrag `access.direct_token_file` auf `/run/secrets/direct-token`. Lege in `secrets/direct-token` einen zufälligen Token aus mindestens 32 sichtbaren ASCII-Zeichen ab.
+
+Ein MCP-Client auf dem Docker-Host verbindet sich mit `http://127.0.0.1:8000/mcp` und verwendet den Direkt-Token als Bearer-Token. Für einen Client auf einem anderen Rechner kannst du einen TLS-Reverse-Proxy auf dem Docker-Host einrichten. Trage dessen Host und gegebenenfalls den erwarteten Origin in `access.allowed_hosts` und `access.allowed_origins` ein. Bei Docker Engine vor 28, etwa bei Synologys Container Manager mit Docker 24, kann der Loopback-Port im selben Layer-2-Netz erreichbar sein. [Docker-Portfreigaben](https://docs.docker.com/engine/network/port-publishing/)
+
+## OpenAI-Tunnel
+
+1. Kopiere [`tunnel.example.yaml`](tunnel.example.yaml) als `tunnel.yaml` in den Projektordner. Trage die eigene Tunnel-ID ein und hinterlege den OpenAI-Runtime-Key mit der Berechtigung `Tunnels Read + Use` in `secrets/openai-control-plane-api-key`.
+2. Erzeuge für `secrets/tunnel-token` einen eigenen zufälligen Token aus mindestens 32 sichtbaren ASCII-Zeichen. Setze `access.tunnel_token_file` in `config/settings.yaml` auf `/run/secrets/tunnel-token`.
+3. Aktiviere in `compose.yaml` den Dienst `tunnel-client: *tunnel-client` und die Secret-Einträge für `tunnel_token` und `openai_control_plane_api_key`. Aktiviere auch den `tunnel_token`-Eintrag unter `services.mail-sender.secrets`.
+4. Wähle beim Einrichten des privaten MCP-Servers in ChatGPT **Tunnel** und verwende dieselbe Tunnel-ID. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
+Für Parallelbetrieb behältst du die Direktzugriff-Einträge bei. Beide Zugänge nutzen dieselbe Instanz und unterschiedliche Tokens. Für reinen Tunnelbetrieb entfernst du den `ports`-Block und die beiden `direct_token`-Einträge in `compose.yaml`. Setze in `config/settings.yaml` dann `access.direct_token_file` auf `null`.
+
+## SMTP-Versand und Signaturen
+
+Für SMTP verwende [`config.send.example.yaml`](config.send.example.yaml) als Ausgangspunkt für `config/settings.yaml`. Trage den IMAP-Ordner für gesendete Nachrichten und die SMTP-Einstellungen für TLS ein. Lege das SMTP-Passwort in `secrets/smtp-password` ab und aktiviere beide `smtp_password`-Einträge in `compose.yaml`.
+
+Mit `identities.<id>.signature` hinterlegst du pro Absender eine Textsignatur für Entwürfe und gesendete Nachrichten. In HTML-Nachrichten wird sie als Text eingebettet.
+
+Für S/MIME legst du im privaten Unterordner `signing/` die PKCS#12-Datei und die Passwortdatei ab. Aktiviere den zugehörigen Mount in `compose.yaml` und setze `identities.<id>.signing` in `config/settings.yaml`. Optional sind ein Zwischenzertifikat und ein abweichendes CA-Bundle. Schlägt die konfigurierte Signatur fehl, stoppt der Versandversuch.
+
+Standardmäßig verlangt der Versand eine separate lokale Freigabe. Prüfe zuerst die Vorschau aus `prepare_email`. Rufe für die Vorgangs-ID `docker compose exec mail-sender python /app/container_server.py approve <Vorgangs-ID>` auf und bestätige den angezeigten Inhalt mit `APPROVE`. Erst der anschließende Aufruf von `send_email` sendet die freigegebene Nachricht. Mit `security.operator_approval: false` entfällt dieser separate Schritt. Empfängerregeln, Versandlimits und die Bestätigung im MCP-Client gelten weiterhin.
+
+`check_status` prüft die SMTP-Anmeldung, `list_certificates` meldet die Signierbereitschaft und `get_audit_report` liefert die Versandstatistik. `get_send_status` zeigt den gespeicherten Zustand eines Vorgangs. Bei unklarer Zustellung prüfe diesen Status und den IMAP-Ordner für gesendete Nachrichten, bevor du über einen weiteren Versand entscheidest.

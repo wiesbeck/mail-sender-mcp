@@ -1,0 +1,34 @@
+services:
+  mail-sender:
+    secrets:
+      - source: mail_sender_tunnel_token
+        target: tunnel-token
+
+  tunnel-client:
+    image: ghcr.io/openai/tunnel-client:v0.0.22
+    user: "10001:10001"
+    network_mode: service:mail-sender
+    depends_on:
+      mail-sender:
+        condition: service_healthy
+    command: ["--config", "/config/tunnel.yaml"]
+    volumes:
+      - ${MAIL_SENDER_TUNNEL_CONFIG_FILE:-./tunnel.yaml}:/config/tunnel.yaml:ro
+    secrets:
+      - source: openai_control_plane_api_key
+        target: control-plane-api-key
+      - source: mail_sender_tunnel_token
+        target: tunnel-token
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+secrets:
+  openai_control_plane_api_key:
+    file: ${OPENAI_CONTROL_PLANE_API_KEY_FILE:-./secrets/openai-control-plane-api-key}
+  mail_sender_tunnel_token:
+    file: ${MAIL_SENDER_TUNNEL_TOKEN_FILE:-./secrets/tunnel-token}

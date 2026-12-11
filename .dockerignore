@@ -1,0 +1,17 @@
+**
+!LICENSE
+!app/
+!app/container_config.py
+!app/container_server.py
+!app/draft_tools.py
+!app/imap_store.py
+!app/reply_draft_state.py
+!app/requirements.txt
+!app/audit.py
+!app/audit_report.py
+!app/certificate_tools.py
+!app/gate.py
+!app/mail_tools.py
+!app/mailer.py
+!app/signing.py
+!app/message_body.py

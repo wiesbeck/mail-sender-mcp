@@ -1,0 +1,50 @@
+version: 1
+mode: send
+
+default_identity: primary
+identities:
+  primary:
+    name: Example Sender
+    email: sender@example.com
+    # signature: |
+    #   Example Sender
+    #   Example Company
+    # signing:
+    #   certificate_file: /run/mail-sender-signing/sender.p12
+    #   password_file: /run/mail-sender-signing/pkcs12-password
+    #   intermediate_file: /run/mail-sender-signing/intermediate.pem
+    #   trust_bundle_file: /run/mail-sender-signing/trust-bundle.pem
+
+imap:
+  host: imap.example.com
+  port: 993
+  username: sender@example.com
+  password_file: /run/secrets/imap-password
+  folders:
+    drafts: Drafts
+    sent: Sent
+
+smtp:
+  host: smtp.example.com
+  port: 465
+  username: sender@example.com
+  password_file: /run/secrets/smtp-password
+  tls_mode: implicit  # Or starttls with the provider's submission port.
+  archive_bcc_header: true  # Apply only to the private IMAP Sent copy.
+
+security:
+  send_enabled: true
+  operator_approval: true  # Set false to disable separate local approval.
+  approval_for_all: true
+  approval_for_untrusted: true
+  approval_for_bcc: true
+  max_recipients: 10
+  approval_above: 3
+  hourly_limit: 10
+  daily_limit: 30
+  expiry_minutes: 60
+  trusted_recipients: []
+
+access:
+  direct_token_file: null  # /run/secrets/direct-token
+  tunnel_token_file: null  # /run/secrets/tunnel-token

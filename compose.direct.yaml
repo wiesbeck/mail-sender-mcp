@@ -1,0 +1,11 @@
+services:
+  mail-sender:
+    ports:
+      - "127.0.0.1:${MAIL_SENDER_PORT:-8000}:8000"
+    secrets:
+      - source: mail_sender_direct_token
+        target: direct-token
+
+secrets:
+  mail_sender_direct_token:
+    file: ${MAIL_SENDER_DIRECT_TOKEN_FILE:-./secrets/direct-token}

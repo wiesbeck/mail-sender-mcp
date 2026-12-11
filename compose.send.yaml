@@ -1,0 +1,9 @@
+services:
+  mail-sender:
+    secrets:
+      - source: smtp_password
+        target: smtp-password
+
+secrets:
+  smtp_password:
+    file: ${MAIL_SENDER_SMTP_PASSWORD_FILE:-./secrets/smtp-password}

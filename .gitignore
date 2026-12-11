@@ -2,3 +2,11 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+
+# Installation data and secrets
+/config/
+/secrets/
+/data/
+/tunnel.yaml
+/.env
+/signing/

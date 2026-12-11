@@ -1,0 +1,29 @@
+version: 1
+
+default_identity: primary
+
+identities:
+  primary:
+    name: Example Sender
+    email: sender@example.com
+    # signature: |
+    #   Example Sender
+    #   Example Company
+
+imap:
+  host: imap.example.com
+  port: 993
+  username: sender@example.com
+  # Put the password in a private file and set this path accordingly.
+  password_file: /run/secrets/imap-password
+  timeout: 30
+  folders:
+    drafts: Drafts
+
+access:
+  # Replace null with the matching file path for each enabled transport.
+  direct_token_file: null  # /run/secrets/direct-token
+  tunnel_token_file: null  # /run/secrets/tunnel-token
+  # Optional for a trusted TLS reverse proxy, use exact values.
+  # allowed_hosts: [mcp.example.com]
+  # allowed_origins: [https://mcp.example.com]

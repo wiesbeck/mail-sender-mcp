@@ -1,0 +1,77 @@
+# Copy this file into your Docker project as compose.yaml.
+# Replace the mail-sender image with the version listed in the GitHub release.
+x-tunnel-client: &tunnel-client
+  image: ghcr.io/openai/tunnel-client:v0.0.22
+  user: "10001:10001"
+  network_mode: service:mail-sender
+  depends_on:
+    mail-sender:
+      condition: service_healthy
+  command: ["--config", "/config/tunnel.yaml"]
+  volumes:
+    - type: bind
+      source: ./tunnel.yaml
+      target: /config/tunnel.yaml
+      read_only: true
+      bind:
+        create_host_path: false
+  secrets:
+    - source: openai_control_plane_api_key
+      target: control-plane-api-key
+    - source: tunnel_token
+      target: tunnel-token
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=16m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+  restart: unless-stopped
+
+services:
+  mail-sender:
+    image: ${MAIL_SENDER_IMAGE:?Use the image reference from the GitHub release}
+    ports: # Direct access. Remove this block for tunnel-only access.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - type: bind
+        source: ./config/settings.yaml
+        target: /config/settings.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - mail_sender_data:/data
+      # - ./signing:/run/mail-sender-signing:ro  # S/MIME
+    secrets:
+      - source: imap_password
+        target: imap-password
+      - source: direct_token # Remove this entry for tunnel-only access.
+        target: direct-token
+      # - source: tunnel_token
+      #   target: tunnel-token
+      # - source: smtp_password
+      #   target: smtp-password
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  # tunnel-client: *tunnel-client
+
+volumes:
+  mail_sender_data:
+
+secrets:
+  imap_password:
+    file: ./secrets/imap-password
+  direct_token:
+    file: ./secrets/direct-token
+  # tunnel_token:
+  #   file: ./secrets/tunnel-token
+  # openai_control_plane_api_key:
+  #   file: ./secrets/openai-control-plane-api-key
+  # smtp_password:
+  #   file: ./secrets/smtp-password
