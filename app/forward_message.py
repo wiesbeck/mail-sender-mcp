@@ -88,10 +88,14 @@ def _visible_text(html):
     return "\n".join(line for line in lines if line)
 
 
+def _is_container(part):
+    return part.is_multipart() and part.get_content_maintype() == "multipart" and not part.is_attachment()
+
+
 def _render(part):
     """Return (plain, html, used parts) for everything a mail client shows inline."""
     content_type = part.get_content_type()
-    if part.is_multipart() and part.get_content_maintype() == "multipart":
+    if _is_container(part):
         children = list(part.iter_parts())
         if content_type == "multipart/related":
             start = part.get_param("start")
@@ -124,7 +128,7 @@ def _as_html(text):
 
 
 def _leaves(part):
-    if part.is_multipart() and part.get_content_maintype() == "multipart":
+    if _is_container(part):
         for child in part.iter_parts():
             if part.get_content_type() == "multipart/signed" and child.get_content_type() in _SIGNATURES:
                 continue  # It would not match the forwarded content.
@@ -165,7 +169,9 @@ def _filename(part):
 
 def _file(part, number):
     content_type = part.get_content_type()
-    if part.is_multipart():  # message/rfc822 and similar containers
+    if part.is_multipart() and part.get_content_maintype() == "multipart":
+        data = part.as_bytes(policy=_SOURCE_POLICY)  # The MIME headers name the boundary.
+    elif part.is_multipart():  # message/rfc822 and similar containers
         data = b"".join(item.as_bytes(policy=_SOURCE_POLICY) for item in part.get_payload())
     else:
         data = part.get_payload(decode=True) or b""

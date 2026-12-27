@@ -363,3 +363,19 @@ def test_oversized_header_does_not_stall(value):
     message = BytesParser(policy=policy.default).parsebytes(f"From: {value}\r\n\r\n".encode())
     assert len(header_text(message, "From")) == 500
     assert time.monotonic() - started < 1
+
+
+def test_attached_multipart_container_stays_a_file():
+    inner = b"--i\r\nContent-Type: text/plain\r\n\r\nInnen\r\n--i--"
+    original = multipart(
+        "mixed",
+        part("Content-Type: text/plain", "Tisch"),
+        part('Content-Type: multipart/alternative; boundary="i"\r\n'
+             'Content-Disposition: attachment; filename="document.mime"', inner),
+    )
+    result = forward(original)
+    name, content_type, data = attachments(result)[0]
+    assert (name, content_type) == ("document.mime", "application/octet-stream")
+    assert b'boundary="i"' in data and inner in data
+    assert "Innen" not in text(result)
+    assert [item["filename"] for item in inspect_source(original)["attachments"]] == ["document.mime"]
