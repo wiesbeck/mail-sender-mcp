@@ -43,3 +43,19 @@ Für S/MIME legst du im privaten Unterordner `signing/` die PKCS#12-Datei und di
 Standardmäßig verlangt der Versand eine separate lokale Freigabe. Prüfe zuerst die Vorschau aus `prepare_email`. Rufe für die Vorgangs-ID `docker compose exec mail-sender python /app/container_server.py approve <Vorgangs-ID>` auf und bestätige den angezeigten Inhalt mit `APPROVE`. Erst der anschließende Aufruf von `send_email` sendet die freigegebene Nachricht. Mit `security.operator_approval: false` entfällt dieser separate Schritt. Empfängerregeln, Versandlimits und die Bestätigung im MCP-Client gelten weiterhin.
 
 `check_status` prüft die SMTP-Anmeldung, `list_certificates` meldet die Signierbereitschaft und `get_audit_report` liefert die Versandstatistik. `get_send_status` zeigt den gespeicherten Zustand eines Vorgangs. Bei unklarer Zustellung prüfe diesen Status und den IMAP-Ordner für gesendete Nachrichten, bevor du über einen weiteren Versand entscheidest.
+
+## Weiterleiten aus dem Posteingang
+
+Füge im Versandmodus den Abschnitt `forwarding` in `config/settings.yaml` hinzu:
+
+```yaml
+forwarding:
+  folder: INBOX
+  max_age_hours: 24
+```
+
+Der Server startet damit nur, wenn `security.operator_approval` und `security.approval_for_untrusted` auf `true` stehen. Trage Empfänger, an die der Agent ohne separate Freigabe weiterleiten darf, in `security.trusted_recipients` ein und setze `security.approval_for_all` auf `false`. Diese Einstellungen gelten auch für normale Mails aus `prepare_email`.
+
+Der Agent sieht Absender und Betreff aller Mails, die im eingestellten Zeitraum in diesem Ordner eingegangen sind. Von einer vorbereiteten Mail sieht er zusätzlich einen Textauszug. Das kann auch Mails mit Login-Codes betreffen. Enger wird der Zugriff mit einem eigenen Ordner, in den eine Regel deines Mailanbieters die gewünschten Mails verschiebt. Verwende für Ordnernamen mit Umlauten die IMAP-Schreibweise deines Anbieters, zum Beispiel `Best&AOQ-tigungen` für „Bestätigungen“.
+
+Vor einem Rückweg auf v0.1.0 entfernst du den Abschnitt `forwarding`, weil diese Version ihn nicht kennt. Lass vorbereitete Weiterleitungen vorher ablaufen.

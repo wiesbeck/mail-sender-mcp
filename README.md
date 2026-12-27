@@ -58,6 +58,18 @@ Der Entwurf enthält die angegebenen Dateien als MIME-Anhänge. Verwende reine D
 
 Das Ergebnis und die Statusabfrage nennen Dateiname, MIME-Typ und Byte-Größe. Für dieselbe Vorgangs-ID müssen auch die Anhänge übereinstimmen. SQLite speichert die Anhangsmetadaten und den Fingerabdruck der Anfrage. Die Dateiinhalte liegen im IMAP-Entwurf.
 
+## E-Mails weiterleiten
+
+Im Versandmodus kann ein Agent eine gerade eingetroffene Mail weiterleiten, etwa eine Buchungsbestätigung. Die Funktion ist standardmäßig aus. Wie du sie einschaltest, steht in der [Installationsanleitung](INSTALLATION.md#weiterleiten-aus-dem-posteingang).
+
+1. `find_recent_emails` listet Absender, Betreff und Eingangszeit neuer Mails. `sender` und `subject` grenzen die Suche ein, `hours` den Zeitraum (Standard: 2 Stunden).
+2. `prepare_forward` bereitet eine Mail aus der Liste mit Empfängern und optionaler Notiz vor. Die Vorschau zeigt einen Textauszug und die Anhänge.
+3. `send_email` verschickt sie. Adressen aus `security.trusted_recipients` brauchen keine separate Freigabe, solange die übrigen Freigaberegeln erfüllt sind. Für alle anderen gilt die lokale Freigabe.
+
+Die weitergeleitete Mail enthält deine Notiz, einen Kopfblock und das Original mit Text, HTML, eingebetteten Bildern und Anhängen. Kalendereinladungen gehen als `.ics`-Datei mit. Verschlüsselte Mails und Mails über 10 MiB werden abgelehnt. Der Zugriff auf den Posteingang ist rein lesend, Mails bleiben ungelesen.
+
+Vor dem Versand lädt der Server das Original erneut. Wurde es verschoben oder gelöscht, lautet der Status `not_sent` mit `source_unavailable`, bei geändertem Inhalt `source_changed`. In beiden Fällen wurde nichts verschickt, und du kannst einen neuen Vorgang vorbereiten.
+
 ## Vorgangs-ID und Speicherstatus
 
 Erzeuge pro beabsichtigtem Entwurf eine UUID als `request_id`. Wiederhole einen Aufruf mit derselben UUID und denselben Daten. Der Server gibt das gespeicherte Ergebnis zurück und führt höchstens einen IMAP-APPEND pro UUID aus. Andere Entwurfsdaten mit derselben UUID führen zu einem Fehler.

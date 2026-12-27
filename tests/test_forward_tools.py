@@ -126,7 +126,10 @@ def test_audit_records_access_without_search_terms(start):
     assert "geheimer-suchbegriff" not in dump
 
 
-def test_dockerfile_copies_every_module():
+def test_image_contains_every_module():
     root = Path(__file__).parents[1]
-    dockerfile = (root / "Dockerfile").read_text(encoding="utf-8").split()
-    assert [path.name for path in (root / "app").glob("*.py") if f"app/{path.name}" not in dockerfile] == []
+    copied = (root / "Dockerfile").read_text(encoding="utf-8").split()
+    allowed = (root / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    modules = {f"app/{path.name}" for path in (root / "app").glob("*.py")}
+    assert modules - set(copied) == set()
+    assert modules - {line.removeprefix("!") for line in allowed if line.startswith("!")} == set()

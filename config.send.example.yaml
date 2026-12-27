@@ -45,6 +45,12 @@ security:
   expiry_minutes: 60
   trusted_recipients: []
 
+# Optional: let the agent find and forward recently received mail.
+# Requires operator_approval and approval_for_untrusted to stay true.
+# forwarding:
+#   folder: INBOX
+#   max_age_hours: 24  # 1 to 168
+
 access:
   direct_token_file: null  # /run/secrets/direct-token
   tunnel_token_file: null  # /run/secrets/tunnel-token

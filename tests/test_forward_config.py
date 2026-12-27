@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from container_config import ContainerSettings
@@ -50,3 +53,14 @@ def test_forwarding_rejects_empty_folder():
 def test_forwarding_requires_send_mode_and_approval_for_unknown_recipients(unsafe):
     with pytest.raises(ValidationError, match="Forwarding requires"):
         settings(forwarding={}, **unsafe)
+
+
+def test_send_example_is_valid():
+    example = (Path(__file__).parents[1] / "config.send.example.yaml").read_text(encoding="utf-8")
+    example = example.replace("direct_token_file: null", "direct_token_file: /private/token")
+    assert ContainerSettings.model_validate(yaml.safe_load(example)).forwarding is None
+
+    enabled = example.replace("# forwarding:", "forwarding:")
+    enabled = enabled.replace("#   folder: INBOX", "  folder: INBOX").replace("#   max_age_hours:", "  max_age_hours:")
+    forwarding = ContainerSettings.model_validate(yaml.safe_load(enabled)).forwarding
+    assert forwarding is not None and forwarding.model_dump() == {"folder": "INBOX", "max_age_hours": 24}
