@@ -15,3 +15,6 @@
 !app/mailer.py
 !app/signing.py
 !app/message_body.py
+!app/forward_message.py
+!app/forward_tools.py
+!app/inbox.py

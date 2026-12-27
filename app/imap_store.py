@@ -1,5 +1,4 @@
 import imaplib
-import json
 import ssl
 import time
 from email import policy
@@ -7,15 +6,12 @@ from email.parser import BytesParser
 from pathlib import Path
 
 
-def _settings(config):
-    if config is not None:
-        return config, Path(config["password_file"]).read_text().rstrip("\r\n")
-    legacy = json.loads(Path("/config/imap.json").read_text())
-    return legacy, Path(legacy["password_file"]).read_text()
+def _password(config):
+    return Path(config["password_file"]).read_text().rstrip("\r\n")
 
 
-def append_message(folder_type, message_bytes, *, config=None):
-    config, password = _settings(config)
+def append_message(folder_type, message_bytes, *, config):
+    password = _password(config)
 
     folder = config["folders"][folder_type]
 
@@ -90,7 +86,7 @@ def _quoted(value):
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def find_draft(message_id: str, *, config=None) -> dict | None:
+def find_draft(message_id: str, *, config) -> dict | None:
     """Find one exact Message-ID match in the configured Drafts folder."""
     if (
         not isinstance(message_id, str)
@@ -102,7 +98,7 @@ def find_draft(message_id: str, *, config=None) -> dict | None:
 
     imap = None
     try:
-        config, password = _settings(config)
+        password = _password(config)
         folder = config["folders"]["drafts"]
         imap = imaplib.IMAP4_SSL(
             config["host"],

@@ -1,5 +1,6 @@
 """SMTP delivery with explicit TLS and append-only sent-folder storage."""
 
+import hashlib
 import ssl
 import smtplib
 from email import policy
@@ -8,7 +9,9 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
 
+from forward_message import fill_message
 from imap_store import append_message
+from inbox import InboxError, fetch_message
 from signing import add_archive_bcc, resolve_signing, sign_email
 
 
@@ -54,7 +57,7 @@ def check_smtp(config):
             _close_smtp(smtp)
 
 
-def send_message(config, to, subject, body, cc=None, bcc=None, identity=None, body_format="plain", sign=None):
+def send_message(config, to, subject, body, cc=None, bcc=None, identity=None, body_format="plain", sign=None, forward=None):
     cc, bcc = list(cc or []), list(bcc or [])
     identity = identity or config["default_identity"]
     if identity not in config["identities"]:
@@ -78,7 +81,9 @@ def send_message(config, to, subject, body, cc=None, bcc=None, identity=None, bo
     msg["Subject"] = subject
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=sender["email"].rsplit("@", 1)[-1])
-    msg.set_content(body, subtype=body_format, cte="base64" if signed else "quoted-printable")
+    cte = "base64" if signed else "quoted-printable"
+    if forward is None:
+        msg.set_content(body, subtype=body_format, cte=cte)
     result = {
         "message_id": msg["Message-ID"],
         "from": sender["email"],
@@ -90,7 +95,14 @@ def send_message(config, to, subject, body, cc=None, bcc=None, identity=None, bo
         "saved_to_sent": False,
     }
     try:
+        if forward is not None:
+            source = fetch_message(config, forward["message_ref"], check_age=False)
+            if hashlib.sha256(source).hexdigest() != forward["sha256"]:
+                return {**result, "status": "not_sent", "error": "source_changed"}
+            fill_message(msg, source, body, cte=cte)
         wire = sign_email(msg, sender["email"], sender["signing"]) if signed else msg.as_bytes()
+    except InboxError as exc:
+        return {**result, "status": "not_sent", "error": str(exc)}
     except Exception as exc:
         return {**result, "status": "not_sent", "error": type(exc).__name__}
     result["signed"] = signed

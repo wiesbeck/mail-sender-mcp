@@ -1,5 +1,3 @@
-import json
-
 import imap_store
 
 
@@ -53,21 +51,20 @@ def configure(monkeypatch, imap):
     }
 
     def read_text(path):
-        if str(path) == "/config/imap.json":
-            return json.dumps(config)
         if str(path) == "/secret/password":
             return "fixture-password"
         raise AssertionError(path)
 
     monkeypatch.setattr(imap_store.Path, "read_text", read_text)
     monkeypatch.setattr(imap_store.imaplib, "IMAP4_SSL", lambda *a, **k: imap)
+    return config
 
 
 def test_finds_one_exact_draft_without_mutating_mailbox(monkeypatch):
     imap = FakeIMAP(headers={b"9": b"Message-ID: <draft@example.invalid>\r\n\r\n"})
-    configure(monkeypatch, imap)
+    config = configure(monkeypatch, imap)
 
-    result = imap_store.find_draft(MESSAGE_ID)
+    result = imap_store.find_draft(MESSAGE_ID, config=config)
 
     assert result == {
         "status": "saved",
@@ -83,9 +80,9 @@ def test_finds_one_exact_draft_without_mutating_mailbox(monkeypatch):
 
 def test_rejects_search_substring_that_is_not_exact_header(monkeypatch):
     imap = FakeIMAP(headers={b"9": b"Message-ID: <draft@example.invalid.extra>\r\n\r\n"})
-    configure(monkeypatch, imap)
+    config = configure(monkeypatch, imap)
 
-    assert imap_store.find_draft(MESSAGE_ID) is None
+    assert imap_store.find_draft(MESSAGE_ID, config=config) is None
 
 
 def test_rejects_multiple_exact_matches(monkeypatch):
@@ -93,14 +90,14 @@ def test_rejects_multiple_exact_matches(monkeypatch):
         b"9": b"Message-ID: <draft@example.invalid>\r\n\r\n",
         b"10": b"Message-ID: <draft@example.invalid>\r\n\r\n",
     })
-    configure(monkeypatch, imap)
+    config = configure(monkeypatch, imap)
 
-    assert imap_store.find_draft(MESSAGE_ID) is None
+    assert imap_store.find_draft(MESSAGE_ID, config=config) is None
 
 
 def test_returns_none_on_search_failure(monkeypatch):
     imap = FakeIMAP()
     imap.uid = lambda *args: ("NO", [b"failure"])
-    configure(monkeypatch, imap)
+    config = configure(monkeypatch, imap)
 
-    assert imap_store.find_draft(MESSAGE_ID) is None
+    assert imap_store.find_draft(MESSAGE_ID, config=config) is None

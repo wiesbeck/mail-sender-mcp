@@ -154,6 +154,10 @@ def create_app(path: Path):
         register_mail_tools(mcp, config)
         register_certificate_tools(mcp, config)
         register_audit_report(mcp, config)
+        if "forwarding" in config:
+            from forward_tools import register_forward_tools
+
+            register_forward_tools(mcp, config)
 
     async def health(_request):
         return JSONResponse({"status": "ready", "mode": settings.mode})

@@ -20,7 +20,7 @@ RUN apt-get update \
     && chown 10001:10001 /data
 
 COPY app/container_config.py app/container_server.py app/draft_tools.py app/imap_store.py app/message_body.py app/reply_draft_state.py /app/
-COPY app/audit.py app/audit_report.py app/certificate_tools.py app/gate.py app/mail_tools.py app/mailer.py app/signing.py /app/
+COPY app/audit.py app/audit_report.py app/certificate_tools.py app/forward_message.py app/forward_tools.py app/gate.py app/inbox.py app/mail_tools.py app/mailer.py app/signing.py /app/
 
 USER 10001:10001
 EXPOSE 8000
