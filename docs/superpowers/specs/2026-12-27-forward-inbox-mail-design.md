@@ -1,6 +1,6 @@
 # Change Request v0.1.1: E-Mails aus dem Posteingang weiterleiten
 
-Stand: 27.12.2026. Status: Entwurf, wartet auf Freigabe.
+Stand: 27.12.2026. Status: vom Nutzer freigegeben am 27.12.2026.
 
 ## Anlass und Ziel
 
@@ -71,8 +71,9 @@ send_email ───────── gate.dispatch ─ Mail erneut laden, SHA-
 - **`app/inbox.py` (neu):** Suche und Abruf. Öffnet den Ordner per `EXAMINE` und liest mit `BODY.PEEK`, damit Mails ungelesen bleiben. IMAP `SINCE` kennt nur Tage, deshalb wird die genaue Eingangszeit im Server geprüft. Die Suche prüft höchstens die Header der 200 neuesten Mails im Zeitraum.
 - **`app/forward_message.py` (neu):** Baut aus Originalmail und Notiz die neue Nachricht. Kein Netzwerkzugriff.
 - **`gate.py`, `mailer.py`:** Nehmen optional die Weiterleitungsdaten auf. Für normale Mails bleiben Inhalt und Prüfsumme gleich, damit alte Vorgangs-IDs gültig bleiben.
-- **`message_ref`:** Besteht aus UIDVALIDITY und UID. Beim Abruf werden beide und das Alter erneut geprüft. Erratene Verweise auf ältere Mails werden abgelehnt.
-- **`Dockerfile`:** Listet Module einzeln auf und braucht beide neuen Dateien.
+- **`message_ref`:** Besteht aus UIDVALIDITY und UID. Beim Vorbereiten werden beide und das Alter geprüft, beim Versand UIDVALIDITY, UID und Prüfsumme. Erratene Verweise auf ältere Mails werden abgelehnt.
+- **`app/forward_tools.py` (neu):** Stellt die beiden Werkzeuge bereit.
+- **`Dockerfile`:** Listet Module einzeln auf und braucht die drei neuen Dateien.
 
 ## Aufbau der weitergeleiteten Mail
 
