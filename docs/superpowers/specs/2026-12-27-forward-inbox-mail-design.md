@@ -53,7 +53,7 @@ Der Server startet mit diesem Abschnitt nur, wenn `mode: send`, `security.operat
 
 ### `prepare_forward(request_id, message_ref, to, note="", cc=None, identity=None)`
 - Bereitet genau eine Mail unveränderlich vor und sendet nicht.
-- Die Vorschau zeigt Absenderidentität, Empfänger, Betreff, Notiz, Originalabsender und -datum, bis zu 2.000 Zeichen Originaltext sowie Name, Typ und Größe der Anhänge.
+- Die Vorschau zeigt Absenderidentität, Empfänger, Betreff, Notiz, Originalabsender und -datum, bis zu 2.000 Zeichen Originaltext sowie Name, Typ und Größe der Anhänge und eingebetteten Bilder. Bei HTML-Mails stammt der Auszug aus der HTML-Fassung. Eine abweichende Textfassung wird zusätzlich gezeigt, gekürzter Text ist gekennzeichnet.
 - Status `ready`: `send_email` darf direkt folgen, wenn der Nutzer das Weiterleiten beauftragt hat. Status `awaiting_approval`: erst lokale Freigabe.
 - BCC wird nicht angeboten.
 

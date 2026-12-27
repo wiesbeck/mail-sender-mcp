@@ -137,7 +137,7 @@ def test_operator_preview_shows_source(config):
     request_id = str(uuid.uuid4())
     prepare(config, request_id, to=["unknown@example.invalid"])
     _, preview = gate.approval_preview(config, request_id)
-    assert "EINDEUTIGER-AUSZUG" in preview["excerpt"]
+    assert "EINDEUTIGER-AUSZUG" in preview["excerpt"]["text"]
     assert preview["message"]["forward"]["original"]["from"] == "Adler <info@adler.example.invalid>"
     assert preview["message"]["forward"]["attachments"][0]["filename"] == "karte.pdf"
 

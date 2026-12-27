@@ -83,7 +83,7 @@ def test_find_prepare_send_for_trusted_recipient(start):
         )
         assert prepared["status"] == "ready"
         assert prepared["preview"]["message"]["subject"] == "Fwd: Reservierung"
-        assert "EINDEUTIGER-AUSZUG" in prepared["preview"]["excerpt"]
+        assert "EINDEUTIGER-AUSZUG" in prepared["preview"]["excerpt"]["text"]
         assert server.smtp.sent == []
         assert server.call("send_email", request_id=REQUEST_ID)["status"] == "accepted"
         assert server.call("get_send_status", request_id=REQUEST_ID)["status"] == "accepted"
@@ -124,6 +124,22 @@ def test_audit_records_access_without_search_terms(start):
         dump = "\n".join(db.iterdump())
     assert events == [("inbox_search", None, "ok"), ("forward_source", REQUEST_ID, "ok"), ("prepare", REQUEST_ID, "ready")]
     assert "geheimer-suchbegriff" not in dump
+
+
+def test_repeated_prepare_after_sending_reports_the_result(start):
+    arguments = {"request_id": REQUEST_ID, "message_ref": "777:5", "to": [FRIEND]}
+    with start() as server:
+        server.call("prepare_forward", **arguments)
+        server.imap.messages.clear()
+        assert server.call_raw("prepare_forward", **arguments)["isError"] is True
+        assert server.call("send_email", request_id=REQUEST_ID)["error"] == "source_unavailable"
+        assert server.call("prepare_forward", **arguments)["status"] == "not_sent"
+
+
+def test_send_description_allows_new_request_after_not_sent(start):
+    with start() as server:
+        description = " ".join(server.tools()["send_email"]["description"].split())
+    assert "After not_sent, nothing was submitted and a new UUID is safe." in description
 
 
 def test_image_contains_every_module():

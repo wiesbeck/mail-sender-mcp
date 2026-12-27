@@ -2,9 +2,12 @@ from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
 
+import time
+
 import pytest
 
 from forward_message import ForwardError, fill_message, forward_subject, inspect_source
+from message_body import header_text
 
 HEADERS = (
     "From: Adler <info@adler.example.invalid>\r\n"
@@ -106,7 +109,7 @@ def test_html_and_plain_versions():
 def test_html_only_excerpt():
     html = "<style>p{color:red}</style><script>evil()</script><p>Tisch f&uuml;r zwei</p><p>19 Uhr</p>"
     original = source(html=html).as_bytes()
-    excerpt = inspect_source(original)["excerpt"]
+    excerpt = inspect_source(original)["excerpt"]["text"]
     assert excerpt.split() == ["Tisch", "für", "zwei", "19", "Uhr"]
     assert "\n" in excerpt
     result = forward(original)
@@ -123,7 +126,7 @@ def test_source_details():
             "subject": "Reservierung <3. Januar>",
             "to": "sender@example.invalid",
         },
-        "excerpt": "Tisch",
+        "excerpt": {"text": "Tisch", "truncated": False},
         "attachments": [],
     }
 
@@ -147,7 +150,8 @@ def test_inline_image_keeps_content_id():
     assert [item.get_payload(decode=True) for item in images] == [b"png-bytes"]
     assert images[0].get_content_disposition() == "inline"
     assert [item[0] for item in attachments(result)] == ["foto.png"]
-    assert [item["filename"] for item in inspect_source(msg.as_bytes())["attachments"]] == ["foto.png"]
+    listed = inspect_source(msg.as_bytes())["attachments"]
+    assert [(item["filename"], item.get("inline", False)) for item in listed] == [("foto.png", False), ("attachment-1.png", True)]
 
 
 def test_calendar_becomes_file():
@@ -188,7 +192,7 @@ def test_filename_fallbacks():
 @pytest.mark.parametrize("charset", ["x-unknown", "utf-8", "us-ascii"])
 def test_bad_charset_is_replaced(charset):
     original = raw(f"text/plain; charset={charset}", b"Tisch f\xfcr zwei")
-    assert "Tisch f" in inspect_source(original)["excerpt"]
+    assert "Tisch f" in inspect_source(original)["excerpt"]["text"]
     assert "r zwei" in text(forward(original))
 
 
@@ -215,7 +219,8 @@ def test_encrypted_source_is_rejected(original):
 
 
 def test_excerpt_limit():
-    assert len(inspect_source(source("x" * 5000).as_bytes())["excerpt"]) == 2000
+    excerpt = inspect_source(source("x" * 5000).as_bytes())["excerpt"]
+    assert len(excerpt["text"]) == 2000 and excerpt["truncated"] is True
 
 
 def test_message_with_attachment_only():
@@ -223,7 +228,7 @@ def test_message_with_attachment_only():
     result = forward(original)
     assert BLOCK in text(result)
     assert attachments(result) == [("karte.pdf", "application/pdf", b"pdf")]
-    assert inspect_source(original)["excerpt"] == ""
+    assert inspect_source(original)["excerpt"]["text"] == ""
 
 
 def test_transfer_encoding_applies_to_text():
@@ -232,16 +237,18 @@ def test_transfer_encoding_applies_to_text():
     assert encodings == {"base64"}
 
 
-def test_unrelated_html_part_does_not_hide_plain_text():
+def test_all_inline_text_parts_stay_visible():
     original = multipart(
         "mixed",
         part("Content-Type: text/plain", "Tisch"),
         part("Content-Type: application/pdf; name=karte.pdf", b"pdf"),
         part("Content-Type: text/html", "<p>Fusszeile</p>"),
     )
-    result = forward(original)
-    assert "Tisch" in text(result) and text(result, "html") is None
-    assert [item[0] for item in attachments(result)] == ["karte.pdf", "attachment-2.html"]
+    result = forward(original, note="Notiz")
+    for kind in ("plain", "html"):
+        content = text(result, kind)
+        assert content.index("Weitergeleitete Nachricht") < content.index("Tisch") < content.index("Fusszeile")
+    assert [item[0] for item in attachments(result)] == ["karte.pdf"]
 
 
 def test_header_block_is_visible_with_conditional_body_tags():
@@ -257,3 +264,102 @@ def test_amp_version_is_dropped():
         part("Content-Type: text/x-amp-html", "<html amp4email></html>"),
     )
     assert attachments(forward(original)) == []
+
+
+def test_banner_does_not_replace_the_actual_mail():
+    original = multipart(
+        "mixed",
+        part("Content-Type: text/plain", "[EXTERNAL]"),
+        part('Content-Type: multipart/alternative; boundary="i"',
+             "--i\r\nContent-Type: text/plain\r\n\r\nTisch\r\n--i\r\nContent-Type: text/html\r\n\r\n"
+             "<html><body><p>Tisch</p></body></html>\r\n--i--"),
+    )
+    result = forward(original, note="Notiz")
+    assert attachments(result) == []
+    for kind in ("plain", "html"):
+        content = text(result, kind)
+        assert content.index("Weitergeleitete Nachricht") < content.index("[EXTERNAL]") < content.index("Tisch")
+        assert content.count("Tisch") == 1
+
+
+def test_named_text_file_stays_an_attachment():
+    original = multipart(
+        "mixed", part("Content-Type: text/plain", "Tisch"), part("Content-Type: text/plain; name=log.txt", "Log"),
+    )
+    assert attachments(forward(original)) == [("log.txt", "text/plain", b"Log")]
+
+
+def test_related_start_parameter_selects_the_body():
+    original = multipart(
+        "related",
+        part("Content-Type: image/png\r\nContent-ID: <logo>", b"png"),
+        part("Content-Type: text/html\r\nContent-ID: <root>", '<p>Tisch</p><img src="cid:logo">'),
+        parameters='; start="<root>"',
+    )
+    result = forward(original)
+    assert "<p>Tisch</p>" in text(result, "html") and attachments(result) == []
+
+
+def test_preview_shows_html_and_a_different_plain_version():
+    excerpt = inspect_source(source("Bitte HTML nutzen", "<p>Login code 4711</p>").as_bytes())["excerpt"]
+    assert excerpt == {"text": "Login code 4711", "truncated": False, "plain_version": "Bitte HTML nutzen"}
+    same = inspect_source(source("Tisch\n\n19 Uhr", "<p>Tisch</p><p>19 Uhr</p>").as_bytes())["excerpt"]
+    assert "plain_version" not in same
+
+
+def test_excerpt_cannot_push_text_out_of_view_with_blank_lines():
+    excerpt = inspect_source(source("Hi" + "\n" * 3000 + "geheim").as_bytes())["excerpt"]
+    assert excerpt == {"text": "Hi\n\ngeheim", "truncated": False}
+
+
+def test_only_exactly_referenced_images_are_inline():
+    original = multipart(
+        "mixed",
+        part("Content-Type: text/html", '<a href="cid:doc12">x</a><a href="cid:file">y</a>'),
+        part("Content-Type: application/pdf; name=a.pdf\r\nContent-ID: <doc1>", b"one"),
+        part("Content-Type: application/pdf; name=b.pdf\r\nContent-ID: <file>", b"two"),
+    )
+    assert [item[0] for item in attachments(forward(original))] == ["a.pdf", "b.pdf"]
+    assert all("inline" not in item for item in inspect_source(original)["attachments"])
+
+
+@pytest.mark.parametrize("charset, data, expected", [
+    ("utf-8", "Grüße ".encode() + b"\xff", "Grüße \ufffd"),
+    ("iso-8859-1", "50 € – ok".encode("cp1252"), "50 € – ok"),
+    ("us-ascii", "Grüße".encode(), "Grüße"),
+    ("x-unknown", "Grüße".encode("cp1252"), "Grüße"),
+])
+def test_only_unreadable_characters_are_replaced(charset, data, expected):
+    assert inspect_source(raw(f"text/plain; charset={charset}", data))["excerpt"]["text"] == expected
+
+
+def test_signature_file_outside_signed_mail_is_kept():
+    original = multipart(
+        "mixed",
+        part("Content-Type: text/plain", "Tisch"),
+        part("Content-Type: application/pkcs7-signature; name=vertrag.pdf.p7s", b"sig"),
+    )
+    assert [item[0] for item in attachments(forward(original))] == ["vertrag.pdf.p7s"]
+
+
+def test_header_block_is_not_placed_in_a_comment():
+    html = "<html><!-- <body> --><body><p>Tisch</p><!-- <body> --></body></html>"
+    page = text(forward(source(html=html).as_bytes()), "html")
+    assert "<!-- <body> --><body><div>" in page
+
+
+@pytest.mark.parametrize("html", ["<body" * 60000, "<!--" * 75000, "<a " * 100000])
+def test_malformed_html_does_not_stall(html):
+    original = source(html=html).as_bytes()
+    started = time.monotonic()
+    inspect_source(original)
+    forward(original)
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("value", ["a," * 50000, '"' * 100000])
+def test_oversized_header_does_not_stall(value):
+    started = time.monotonic()
+    message = BytesParser(policy=policy.default).parsebytes(f"From: {value}\r\n\r\n".encode())
+    assert len(header_text(message, "From")) == 500
+    assert time.monotonic() - started < 1

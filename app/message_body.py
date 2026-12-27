@@ -1,6 +1,8 @@
 import re
+from email import policy
 from html import escape
 
+_MAX_PARSED_HEADER = 2000
 _HTML_BODY_END = re.compile(r"</body\s*>", re.IGNORECASE)
 
 
@@ -29,8 +31,14 @@ def clean_text(value: str, *, limit: int) -> str:
 
 def header_text(message, name: str, *, limit: int = 500) -> str:
     """Decode the first matching header, tolerating malformed values."""
+    value = next((str(raw) for key, raw in message.raw_items() if key.lower() == name.lower()), "")
     try:
-        value = str(message.get(name) or "")
+        if len(value) > _MAX_PARSED_HEADER:
+            # Structured parsing of long crafted headers takes seconds.
+            cut = " ".join(value[:_MAX_PARSED_HEADER].splitlines())
+            value = str(policy.default.header_factory("Subject", cut))
+        else:
+            value = str(message.get(name) or "")
     except Exception:  # The email package raises varied errors for malformed headers.
-        value = next((str(raw) for key, raw in message.raw_items() if key.lower() == name.lower()), "")
+        pass
     return clean_text(value, limit=limit)

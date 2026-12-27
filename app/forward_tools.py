@@ -4,8 +4,8 @@ from mcp.types import ToolAnnotations
 
 from audit_report import audited
 from forward_message import forward_subject, inspect_source
-from gate import prepare
-from inbox import fetch_message, find_recent
+from gate import get_status, prepare
+from inbox import InboxError, fetch_message, find_recent
 
 
 def register_forward_tools(mcp, config):
@@ -41,8 +41,15 @@ def register_forward_tools(mcp, config):
         If the status is ready, call send_email with the same UUID. For
         awaiting_approval, ask the operator to approve it in the local CLI.
         """
-        source = audited(config, "forward_source", request_id, lambda: {
-            "status": "ok", "raw": fetch_message(config, message_ref)})["raw"]
+        try:
+            source = audited(config, "forward_source", request_id, lambda: {
+                "status": "ok", "raw": fetch_message(config, message_ref)})["raw"]
+        except InboxError:
+            # The original may be gone after sending. Report the recorded outcome.
+            stored = get_status(config, request_id)
+            if stored["status"] in ("not_found", "awaiting_approval", "ready"):
+                raise
+            return stored
         details = inspect_source(source)
         excerpt = details.pop("excerpt")
         forward = {"message_ref": message_ref, "sha256": hashlib.sha256(source).hexdigest(), **details}

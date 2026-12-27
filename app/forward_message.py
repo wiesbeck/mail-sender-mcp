@@ -1,11 +1,12 @@
 """Build a forward from the source of an untrusted original message."""
 
+import codecs
 import mimetypes
 import re
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import PurePath
 from typing import NamedTuple
@@ -15,7 +16,9 @@ from message_body import clean_text, header_text
 
 _MAX_EXCERPT = 2000
 _FORWARD_PREFIX = re.compile(r"(?:fwd?|wg)\s*:", re.IGNORECASE)
-_BODY_TAG = re.compile(r"<body\b[^>]*>", re.IGNORECASE)
+_BODY_TAG = re.compile(r"<body\b[^<>]*>", re.IGNORECASE)
+_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+_CONTENT_ID = re.compile(r"""cid:([^"'\s<>()]+)""", re.IGNORECASE)
 _MIME_TOKEN = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,127}")
 _ENCRYPTED = {"application/pkcs7-mime", "application/x-pkcs7-mime", "multipart/encrypted"}
 _SIGNATURES = {"application/pkcs7-signature", "application/x-pkcs7-signature", "application/pgp-signature"}
@@ -39,7 +42,7 @@ class _Source(NamedTuple):
     original: dict
     plain: str
     html: str | None
-    related: list  # (Content-ID, _File) for images used by the HTML body
+    related: list  # (Content-ID, _File) for images shown in the HTML body
     attachments: list
 
 
@@ -72,6 +75,11 @@ class _VisibleText(HTMLParser):
             self.chunks.append(re.sub(r"\s+", " ", data))
 
 
+def _normalize_lines(text):
+    text = "\n".join(line.rstrip() for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def _visible_text(html):
     parser = _VisibleText()
     parser.feed(html)
@@ -80,29 +88,46 @@ def _visible_text(html):
     return "\n".join(line for line in lines if line)
 
 
-def _find_bodies(part):
-    """Return the (plain, html) parts that represent the same visible body."""
+def _render(part):
+    """Return (plain, html, used parts) for everything a mail client shows inline."""
     content_type = part.get_content_type()
     if part.is_multipart() and part.get_content_maintype() == "multipart":
         children = list(part.iter_parts())
+        if content_type == "multipart/related":
+            start = part.get_param("start")
+            root = next((child for child in children if start and header_text(child, "Content-ID") == start), None)
+            return _render(root or children[0]) if children else (None, None, [])
+        rendered = [_render(child) for child in children]
         if content_type == "multipart/alternative":
-            found = [_find_bodies(child) for child in children]
-            return tuple(next((pair[i] for pair in found if pair[i] is not None), None) for i in (0, 1))
-        for child in children[:1] if content_type == "multipart/related" else children:
-            bodies = _find_bodies(child)
-            if any(body is not None for body in bodies):
-                return bodies
-    elif not part.is_attachment():
+            plain = next((item for item in rendered if item[0] is not None and item[1] is None), (None, None, []))
+            html = next((item for item in reversed(rendered) if item[1] is not None), (None, None, []))
+            return plain[0] if plain[0] is not None else html[0], html[1], [*plain[2], *html[2]]
+        shown = [item for item in rendered if item[0] is not None or item[1] is not None]
+        used = [item for _, _, parts in shown for item in parts]
+        if len(shown) == 1:
+            return *shown[0][:2], used
+        if shown:
+            plain = "\n\n".join(_visible_text(html) if text is None else text for text, html, _ in shown)
+            if all(html is None for _, html, _ in shown):
+                return plain, None, used
+            return plain, "\n".join(_as_html(text) if html is None else html for text, html, _ in shown), used
+    elif not part.is_attachment() and not _filename(part):
         if content_type == "text/plain":
-            return part, None
+            return _decode(part), None, [part]
         if content_type == "text/html":
-            return None, part
-    return None, None
+            return None, _decode(part), [part]
+    return None, None, []
+
+
+def _as_html(text):
+    return f"<div>{'<br>'.join(escape(line) for line in text.splitlines())}</div>"
 
 
 def _leaves(part):
     if part.is_multipart() and part.get_content_maintype() == "multipart":
         for child in part.iter_parts():
+            if part.get_content_type() == "multipart/signed" and child.get_content_type() in _SIGNATURES:
+                continue  # It would not match the forwarded content.
             yield from _leaves(child)
     else:
         yield part
@@ -110,16 +135,32 @@ def _leaves(part):
 
 def _decode(part):
     data = part.get_payload(decode=True) or b""
-    for charset in (part.get_content_charset() or "utf-8", "utf-8"):
+    try:
+        charset = codecs.lookup(part.get_content_charset() or "ascii").name
+        # Mail clients read Latin-1 as its superset Windows-1252.
+        charset = "cp1252" if charset == "iso8859-1" else charset
+        text = None if charset == "ascii" else data.decode(charset, "replace")
+    except (LookupError, ValueError):
+        text = None
+    if text is None:
         try:
-            value = data.decode(charset)
-            break
-        except (LookupError, ValueError):
-            continue
-    else:
-        value = data.decode("cp1252", "replace")
-    value = value.encode("utf-8", "replace").decode("utf-8")
-    return value.replace("\r\n", "\n").replace("\r", "\n")
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", "replace")
+    text = text.encode("utf-8", "replace").decode("utf-8")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _filename(part):
+    try:
+        name = part.get_filename() or ""
+    except Exception:  # The email package raises varied errors for malformed headers.
+        return ""
+    name = re.sub(r"[/\\]", "_", clean_text(name, limit=1000)).strip(" .")
+    if len(name) > 150:
+        suffix = PurePath(name).suffix[:10]
+        name = name[:150 - len(suffix)] + suffix
+    return name
 
 
 def _file(part, number):
@@ -134,46 +175,36 @@ def _file(part, number):
     else:
         extension = ".eml" if content_type == "message/rfc822" else mimetypes.guess_extension(content_type)
         fallback = f"attachment-{number}{extension or '.bin'}"
-    try:
-        filename = part.get_filename() or ""
-    except Exception:  # The email package raises varied errors for malformed headers.
-        filename = ""
-    filename = re.sub(r"[/\\]", "_", clean_text(filename, limit=1000)).strip(" .")
-    if len(filename) > 150:
-        suffix = PurePath(filename).suffix[:10]
-        filename = filename[:150 - len(suffix)] + suffix
-
     maintype, _, subtype = content_type.partition("/")
     if maintype in {"message", "multipart"} or not (_MIME_TOKEN.fullmatch(maintype) and _MIME_TOKEN.fullmatch(subtype)):
         maintype, subtype = "application", "octet-stream"
     charset = part.get_content_charset() if maintype == "text" else None
     if charset is not None and not _MIME_TOKEN.fullmatch(charset):
         charset = None
-    return _File(filename or fallback, maintype, subtype, charset, data)
+    return _File(_filename(part) or fallback, maintype, subtype, charset, data)
 
 
 def _parse(raw):
     message = BytesParser(policy=policy.default).parsebytes(raw)
     if message.get_content_type() in _ENCRYPTED:
         raise ForwardError("Encrypted or opaque-signed messages cannot be forwarded")
-    plain_part, html_part = _find_bodies(message)
-    plain = _decode(plain_part) if plain_part is not None else ""
-    html = _decode(html_part) if html_part is not None else None
-    if html is not None and not plain.strip():
+    plain, html, used = _render(message)
+    if html is not None and not (plain or "").strip():
         plain = _visible_text(html)
 
-    references = unquote(html or "")
+    referenced = {unquote(value) for value in _CONTENT_ID.findall(unescape(html or ""))}
     related, attachments = [], []
     for part in _leaves(message):
-        if part is plain_part or part is html_part or part.get_content_type() in _SIGNATURES | _REDUNDANT:
+        if any(part is item for item in used) or part.get_content_type() in _REDUNDANT:
             continue
+        item = _file(part, len(related) + len(attachments) + 1)
         content_id = header_text(part, "Content-ID").strip("<> ")
-        if content_id and f"cid:{content_id}" in references:
-            related.append((content_id, _file(part, 0)))
+        if item.maintype == "image" and content_id in referenced:
+            related.append((content_id, item))
         else:
-            attachments.append(_file(part, len(attachments) + 1))
+            attachments.append(item)
     original = {name.lower(): header_text(message, name) for name in ("From", "Date", "Subject", "To")}
-    return _Source(original, plain, html, related, attachments)
+    return _Source(original, plain or "", html, related, attachments)
 
 
 def forward_subject(original: str) -> str:
@@ -184,16 +215,33 @@ def forward_subject(original: str) -> str:
 
 
 def inspect_source(raw: bytes) -> dict:
-    """Describe the original for the preview."""
+    """Describe the original for the preview, including everything that will be sent."""
     source = _parse(raw)
+    plain = _normalize_lines(source.plain)
+    shown = plain if source.html is None else _normalize_lines(_visible_text(source.html))
+    excerpt = {"text": shown[:_MAX_EXCERPT], "truncated": len(shown) > _MAX_EXCERPT}
+    if "".join(plain.split()) != "".join(shown.split()):
+        # Recipients see one version or the other, depending on their mail client.
+        excerpt["plain_version"] = plain[:_MAX_EXCERPT]
+        excerpt["truncated"] = excerpt["truncated"] or len(plain) > _MAX_EXCERPT
+    files = [(item, {}) for item in source.attachments] + [(item, {"inline": True}) for _, item in source.related]
     return {
         "original": source.original,
-        "excerpt": source.plain.strip()[:_MAX_EXCERPT],
+        "excerpt": excerpt,
         "attachments": [
-            {"filename": item.filename, "content_type": f"{item.maintype}/{item.subtype}", "size_bytes": len(item.data)}
-            for item in source.attachments
+            {"filename": item.filename, "content_type": f"{item.maintype}/{item.subtype}",
+             "size_bytes": len(item.data), **extra}
+            for item, extra in files
         ],
     }
+
+
+def _insert_intro(html, intro):
+    # Comments may contain further <body> tags, for example for Outlook.
+    masked = _COMMENT.sub(lambda match: " " * len(match[0]), html)
+    body = _BODY_TAG.search(masked)
+    position = body.end() if body and not _visible_text(masked[:body.start()]) else 0
+    return html[:position] + intro + html[position:]
 
 
 def fill_message(msg: EmailMessage, raw: bytes, note: str, *, cte: str) -> None:
@@ -209,13 +257,8 @@ def fill_message(msg: EmailMessage, raw: bytes, note: str, *, cte: str) -> None:
     intro = [section for section in (note.strip("\r\n"), block) if section]
     msg.set_content("\n\n".join([*intro, source.plain]), cte=cte)
     if source.html is not None:
-        intro_html = "".join(
-            f"<div>{'<br>'.join(escape(line) for line in section.splitlines())}</div><br>" for section in intro
-        )
-        # Templates may repeat <body> in conditional comments. The last one is the regular body.
-        body_tags = list(_BODY_TAG.finditer(source.html))
-        position = body_tags[-1].end() if body_tags else 0
-        msg.add_alternative(source.html[:position] + intro_html + source.html[position:], subtype="html", cte=cte)
+        intro_html = "".join(f"{_as_html(section)}<br>" for section in intro)
+        msg.add_alternative(_insert_intro(source.html, intro_html), subtype="html", cte=cte)
         html_part = msg.get_body(("html",))
         for content_id, item in source.related:
             html_part.add_related(

@@ -54,7 +54,8 @@ def register_mail_tools(mcp, config):
         Require explicit approval of the preview and any independent operator
         approval the server requests. A forward from prepare_forward with status
         ready needs no further confirmation when the user already asked for it.
-        Check get_send_status for uncertain outcomes. Do not retry with a new UUID.
+        Check get_send_status for uncertain outcomes. After not_sent, nothing was
+        submitted and a new UUID is safe. Otherwise do not retry with a new UUID.
         """
         return dispatch(config, request_id, lambda **payload: send_message(config=config, **payload))
 
