@@ -206,7 +206,7 @@ def fill_message(msg: EmailMessage, raw: bytes, note: str, *, cte: str) -> None:
         f"Betreff: {source.original['subject']}",
         f"An: {source.original['to']}",
     ])
-    intro = [section for section in (note.rstrip("\r\n"), block) if section]
+    intro = [section for section in (note.strip("\r\n"), block) if section]
     msg.set_content("\n\n".join([*intro, source.plain]), cte=cte)
     if source.html is not None:
         intro_html = "".join(

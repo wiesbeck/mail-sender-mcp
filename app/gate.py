@@ -142,9 +142,13 @@ def get_status(config, request_id):
         return status(db, get_row(db, rid), rid)
 
 
-def _prepare(config, request_id, to, subject, body, cc=None, bcc=None, identity=None, body_format='plain'):
+def _prepare(config, request_id, to, subject, body, cc=None, bcc=None, identity=None, body_format='plain', forward=None, excerpt=None):
     rid = request_key(request_id)
     payload = normalize(config, to, subject, body, cc, bcc, identity, body_format)
+    if forward is not None:
+        payload['message']['forward'] = forward
+        # Kept outside 'message': execute_once stores message metadata permanently.
+        payload['excerpt'] = excerpt
     encoded = canonical(payload)
     digest = hashlib.sha256(encoded.encode()).hexdigest()
     p = load_policy(config)
@@ -219,9 +223,9 @@ def _dispatch(config, request_id, operation):
 
 
 
-def prepare(config, request_id, to, subject, body, cc=None, bcc=None, identity=None, body_format='plain'):
+def prepare(config, request_id, to, subject, body, cc=None, bcc=None, identity=None, body_format='plain', forward=None, excerpt=None):
     return audited(config, 'prepare', request_id, lambda: _prepare(
-        config, request_id, to, subject, body, cc, bcc, identity, body_format))
+        config, request_id, to, subject, body, cc, bcc, identity, body_format, forward, excerpt))
 
 
 def dispatch(config, request_id, operation):
