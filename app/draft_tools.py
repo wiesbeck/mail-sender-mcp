@@ -215,9 +215,9 @@ def register_draft_tools(mcp, config, *, save_draft_bytes=None, lookup_draft=Non
         identity: str | None = None,
         body_format: Literal["plain", "html"] = "plain",
     ) -> dict:
-        """Create an email draft in the IONOS mailbox. Does not send.
+        """Create an email draft in the configured IMAP Drafts folder. Does not send.
 
-        Drafts can be reviewed and edited in Apple Mail.
+        Drafts can be reviewed and edited in the user's mail client.
         Do not automatically retry if save status is unknown.
         """
         msg, sender, _ = _new_draft(config, identity, subject, body, body_format)
@@ -325,7 +325,7 @@ def register_draft_tools(mcp, config, *, save_draft_bytes=None, lookup_draft=Non
         The result and the stored status include separate to and cc lists for
         reply-all. Use one UUID per intended reply and reuse it for the same
         request. If the save is uncertain, call get_reply_draft_status with that
-        UUID. Review and edit the draft in Apple Mail. Supply up to five explicit
+        UUID. Review and edit the draft in the mail client. Supply up to five explicit
         Base64 attachments, at most 5 MiB decoded in total, with filenames and
         optional MIME types. Only the supplied files are attached.
         """
