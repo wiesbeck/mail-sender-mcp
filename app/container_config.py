@@ -85,6 +85,11 @@ class SendPolicy(SettingsModel):
         return [Identity.validate_email(value) for value in values]
 
 
+class ForwardingSettings(SettingsModel):
+    folder: str = Field(default="INBOX", min_length=1)
+    max_age_hours: int = Field(default=24, ge=1, le=168)
+
+
 class AccessSettings(SettingsModel):
     direct_token_file: str | None = Field(default=None, min_length=1)
     tunnel_token_file: str | None = Field(default=None, min_length=1)
@@ -114,6 +119,7 @@ class ContainerSettings(SettingsModel):
     access: AccessSettings
     smtp: SmtpSettings | None = None
     security: SendPolicy = Field(default_factory=SendPolicy)
+    forwarding: ForwardingSettings | None = None
 
     @model_validator(mode="after")
     def require_configured_default(self):
@@ -122,6 +128,12 @@ class ContainerSettings(SettingsModel):
         if self.mode == "send":
             if self.smtp is None or self.imap.folders.sent is None:
                 raise ValueError("Send mode requires SMTP and an IMAP Sent folder")
+        if self.forwarding is not None and not (
+            self.mode == "send"
+            and self.security.operator_approval
+            and self.security.approval_for_untrusted
+        ):
+            raise ValueError("Forwarding requires send mode and operator approval for untrusted recipients")
         return self
 
 
