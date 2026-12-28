@@ -11,6 +11,21 @@ Du brauchst ein Docker-Compose-Projekt und ein IMAP-Konto mit Zugriff auf den En
 
 Nach Änderungen an Einstellungen oder Secret-Dateien erstelle die betroffenen Container neu. Mit der Kommandozeile geht das über `docker compose up -d --force-recreate`. [Docker Compose](https://docs.docker.com/compose/intro/compose-application-model/)
 
+## Aktualisieren
+
+Der Tag `latest` zeigt auf das neueste veröffentlichte Release. Entwürfe und Vorabversionen sind ausgenommen. Trage ihn als Image ein, wenn du Updates über die Oberfläche deiner Docker-App einspielen möchtest:
+
+```yaml
+services:
+  mail-sender:
+    image: ghcr.io/wiesbeck/mail-sender-mcp:latest
+    pull_policy: always
+```
+
+Zum Aktualisieren stellst du das **gesamte Projekt** neu bereit oder rufst `docker compose up -d` auf. Mit `pull_policy: always` wird dabei das neueste Image geladen. Aktualisiere nicht nur den Container `mail-sender`: Der Tunnel nutzt dessen Netzwerk und muss mit ihm neu erstellt werden.
+
+Lies vorher die Release-Notizen und sichere das Datenverzeichnis oder Volume. Für einen Rückweg trägst du statt `latest` wieder eine feste Version wie `v0.1.1` ein.
+
 ## Synology DiskStation DS218+
 
 Auf der DS218+ installierst du **Container Manager** aus dem Paket-Zentrum. Verwende DSM 7.2.1 oder neuer und eine dafür angebotene Container-Manager-Version. Das Image für die DS218+ verwendet `linux/amd64`. [Synology Container Manager](https://www.synology.com/de-de/dsm/packages/ContainerManager) · [Paket-Release-Notes](https://www.synology.com/en-global/releaseNote/ContainerManager)
