@@ -13,6 +13,7 @@ from mcp.types import ToolAnnotations
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 
+from config_store import ConfigStore
 from container_config import ConfigurationError, load_settings, read_secret, read_token
 from draft_tools import register_draft_tools
 from imap_store import append_message, find_draft
@@ -107,7 +108,10 @@ def _register_account_tool(mcp, settings):
 
 
 def create_app(path: Path):
-    settings = load_settings(path)
+    return build_app(load_settings(path))
+
+
+def build_app(settings):
     imap = settings.imap.model_dump()
     read_secret(imap["password_file"], "IMAP password")
     direct_token = read_token(settings.access.direct_token_file, "direct token")
@@ -184,22 +188,51 @@ def operator_command(path, action, request_id):
     print(json.dumps(approve(config, request_id, digest), indent=2, ensure_ascii=True))
 
 
+def console_enabled():
+    value = os.environ.get("MAIL_SENDER_CONSOLE", "off").strip().lower()
+    if value in ("on", "true", "1", "yes"):
+        return True
+    if value in ("", "off", "false", "0", "no"):
+        return False
+    raise ConfigurationError("MAIL_SENDER_CONSOLE must be on or off.")
+
+
+def serve(store):
+    if not console_enabled():
+        uvicorn.run(create_app(store.active), host="0.0.0.0", port=8000, access_log=False)
+        return
+    from console import start_console
+    from runtime import Runtime
+
+    store.prepare()
+    runtime = Runtime(store, build_app)
+    stop_console = start_console(runtime)
+    try:
+        uvicorn.run(runtime, host="0.0.0.0", port=8000, access_log=False)
+    finally:
+        stop_console()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run Mail Sender MCP or approve a prepared email.")
-    parser.add_argument("action", choices=("serve", "approve", "status"), nargs="?", default="serve")
+    parser.add_argument("action", choices=("serve", "approve", "status", "reset-console-password"), nargs="?", default="serve")
     parser.add_argument("request_id", nargs="?")
     args = parser.parse_args()
-    path = Path(os.environ.get("MAIL_SENDER_CONFIG", "/config/settings.yaml"))
+    store = ConfigStore.from_env()
     try:
         if args.action == "serve":
             if args.request_id:
                 parser.error("serve does not accept a request ID")
-            app = create_app(path)
-            uvicorn.run(app, host="0.0.0.0", port=8000, access_log=False)
+            serve(store)
+        elif args.action == "reset-console-password":
+            from console_auth import ConsoleAuth
+
+            ConsoleAuth(store.root).forget_password()
+            print("Password removed. Open the console and use the new setup code from the container log.")
         else:
             if not args.request_id:
                 parser.error(f"{args.action} requires a request ID")
-            operator_command(path, args.action, args.request_id)
+            operator_command(store.active, args.action, args.request_id)
     except (ValueError, EOFError) as exc:
         sys.exit(f"Mail Sender: {exc}")
 
