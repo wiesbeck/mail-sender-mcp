@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders, UploadFile
+from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
@@ -169,7 +170,18 @@ class Limits:
                 refusal = PlainTextResponse("Die Eingabe ist zu groß", 413)
             elif origin.scheme != "https" or not origin.netloc or origin.netloc != headers.get("host"):
                 refusal = PlainTextResponse("Anfrage von fremder Seite abgelehnt", 403)
-        await (refusal or self.app)(scope, receive, secured)
+        received = 0
+
+        async def limited():
+            # A chunked body can be longer than the declared length.
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > _MAX_BODY:
+                raise HTTPException(413, "Die Eingabe ist zu groß")
+            return message
+
+        await (refusal or self.app)(scope, limited, secured)
 
 
 class Console:

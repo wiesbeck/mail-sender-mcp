@@ -1,5 +1,6 @@
 import asyncio
 import re
+import socket
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -7,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+import uvicorn
 import yaml
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -393,3 +395,30 @@ def test_console_is_off_unless_enabled(monkeypatch):
     monkeypatch.setenv("MAIL_SENDER_CONSOLE", "maybe")
     with pytest.raises(ValueError):
         container_server.console_enabled()
+
+
+def test_body_limit_counts_received_bytes_not_the_declared_length(browser):
+    """uvicorn accepts a chunked body together with a small Content-Length."""
+    server = uvicorn.Server(uvicorn.Config(browser.http.app, host="127.0.0.1", port=0, lifespan="off", log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.01)
+    host = "127.0.0.1:%d" % server.servers[0].sockets[0].getsockname()[1]
+    try:
+        with socket.create_connection(host.split(":"), timeout=10) as client:
+            client.sendall((f"POST /login HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{host}\r\nContent-Length: 10\r\n"
+                            "Content-Type: multipart/form-data; boundary=b\r\nTransfer-Encoding: chunked\r\n\r\n").encode())
+            part = b'--b\r\nContent-Disposition: form-data; name="file"; filename="x"\r\n\r\n'
+            client.sendall(b"%x\r\n%s\r\n" % (len(part), part))
+            chunk = b"10000\r\n" + b"x" * 0x10000 + b"\r\n"
+            try:
+                for _ in range(48):
+                    client.sendall(chunk)
+                client.sendall(b"9\r\n\r\n--b--\r\n\r\n0\r\n\r\n")
+            except OSError:
+                pass  # The server may close the connection early.
+            assert b" 413 " in client.recv(100)
+    finally:
+        server.should_exit = True
+        thread.join(10)
