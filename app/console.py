@@ -178,6 +178,7 @@ class Console:
         self.store = runtime.store
         self.auth = auth
         self._changes = threading.Lock()
+        runtime.on_drained = self._drained
         self._pages = Environment(
             loader=FileSystemLoader(_HERE / "console_templates"), autoescape=True,
             trim_blocks=True, lstrip_blocks=True)
@@ -352,8 +353,16 @@ class Console:
                 settings = _validated(raw)
                 self.runtime.apply(settings, lambda: self.store.save(settings))
             finally:
-                self.store.remove_unused_files()
+                self._remove_unused_files()
         self._record("console_settings", call.request.url.path)
+
+    def _remove_unused_files(self):
+        """Running requests may still read a replaced password. Call while holding the lock."""
+        self.store.remove_unused_files(self.runtime.settings_in_use())
+
+    def _drained(self):
+        with self._changes:
+            self._remove_unused_files()
 
     def _record(self, phase, detail):
         logger.info("Console: %s %s", phase, detail)
@@ -666,7 +675,7 @@ class Console:
             if self.store.active != self.store.managed:
                 raise ConsoleError("Es gilt bereits die eingebundene Datei.")
             self.runtime.apply(load_settings(self.store.mounted), self.store.reset)
-            self.store.remove_unused_files()
+            self._remove_unused_files()
         self._record("console_reset", "")
         call.say("Zurückgesetzt. Es gilt wieder die eingebundene Einstellungsdatei.")
         return RedirectResponse("/access", 303)

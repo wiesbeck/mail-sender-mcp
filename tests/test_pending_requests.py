@@ -50,3 +50,21 @@ def test_list_shows_content_state_and_reasons(config):
     config["security"]["max_recipients"] = 1
     config["security"]["approval_above"] = 1
     assert gate.list_pending(config)[0]["risk_reasons"]
+
+
+def test_list_shows_that_a_policy_change_needs_a_new_approval(config):
+    rid, digest = _prepare(config)
+    gate.approve(config, rid, digest)
+    config["security"]["hourly_limit"] = 4
+    assert gate.list_pending(config)[0]["status"] == "awaiting_approval"
+    gate.approve(config, rid, digest)
+    assert gate.list_pending(config)[0]["status"] == "ready"
+    assert gate.dispatch(config, rid, lambda **payload: {"status": "accepted"})["status"] == "accepted"
+
+
+def test_list_follows_a_changed_trust_list(config):
+    config["security"].update(approval_for_all=False, trusted_recipients=["you@example.invalid"])
+    _prepare(config)
+    assert gate.list_pending(config)[0]["status"] == "ready"
+    config["security"]["trusted_recipients"] = []
+    assert gate.list_pending(config)[0]["status"] == "awaiting_approval"

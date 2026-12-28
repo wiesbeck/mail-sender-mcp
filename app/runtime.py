@@ -17,8 +17,9 @@ _DRAIN_SECONDS = 180
 class _Slot:
     """One MCP application with its lifespan, which must start and stop in the same task."""
 
-    def __init__(self, app):
+    def __init__(self, app, settings):
         self.app = app
+        self.settings = settings
         self.requests = 0
         self.idle = asyncio.Event()
         self.idle.set()
@@ -60,7 +61,8 @@ class Runtime:
         self._build = build
         self._slot = None
         self._loop = None
-        self._draining = set()
+        self._draining = {}
+        self.on_drained = lambda: None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -99,7 +101,7 @@ class Runtime:
         await send({"type": "lifespan.shutdown.complete"})
 
     async def _replace(self, settings, commit):
-        slot = _Slot(self._build(settings))
+        slot = _Slot(self._build(settings), settings)
         await slot.start()
         try:
             commit()
@@ -109,8 +111,19 @@ class Runtime:
         old, self._slot, self.error = self._slot, slot, None
         if old is not None:
             task = asyncio.create_task(old.drain())
-            self._draining.add(task)
-            task.add_done_callback(self._draining.discard)
+            self._draining[task] = old
+            task.add_done_callback(self._drained)
+
+    def _drained(self, task):
+        self._draining.pop(task, None)
+        if not task.cancelled():
+            # The callback may wait for a change in progress, so it must not block this loop.
+            self._loop.run_in_executor(None, self.on_drained)
+
+    def settings_in_use(self):
+        """Settings of the current application and of replaced ones that still serve requests."""
+        slots = [self._slot, *list(self._draining.values())]
+        return [slot.settings for slot in slots if slot is not None]
 
     def apply(self, settings, commit):
         """Start the new settings, commit them, then switch. Call from another thread."""

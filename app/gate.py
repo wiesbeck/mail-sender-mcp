@@ -136,6 +136,25 @@ def status(db, row, rid):
     return {'request_id': rid, 'status': state, 'sha256': row['digest'], 'expires_at_epoch': row['expires_at']}
 
 
+def _reconcile(db, row, p, reasons):
+    """Apply the current policy to a pending request. An approval only counts for the policy it was given under."""
+    rid = row['request_id']
+    if p['operator_approval'] and reasons and not row['requires_approval']:
+        db.execute('UPDATE prepared_requests SET requires_approval=1, approved_at=NULL WHERE request_id=?', (rid,))
+        db.execute('DELETE FROM prepared_approval_policy WHERE request_id=?', (rid,))
+        row = get_row(db, rid)
+    elif not p['operator_approval'] and row['requires_approval']:
+        db.execute('UPDATE prepared_requests SET requires_approval=0 WHERE request_id=?', (rid,))
+        row = get_row(db, rid)
+    if p['operator_approval'] and row['requires_approval'] and row['approved_at'] is not None:
+        approved = db.execute('SELECT policy_hash FROM prepared_approval_policy WHERE request_id=?', (rid,)).fetchone()
+        if not approved or approved['policy_hash'] != policy_hash(p):
+            db.execute('UPDATE prepared_requests SET approved_at=NULL WHERE request_id=?', (rid,))
+            db.execute('DELETE FROM prepared_approval_policy WHERE request_id=?', (rid,))
+            row = get_row(db, rid)
+    return row
+
+
 def get_status(config, request_id):
     rid = request_key(request_id)
     with transaction(config) as (db, now):
@@ -196,19 +215,7 @@ def _dispatch(config, request_id, operation):
         if payload['sender'] != expected_sender:
             return {'request_id': rid, 'status': 'sender_configuration_changed'}
         reasons = risk(payload, p)
-        if p['operator_approval'] and reasons and not row['requires_approval']:
-            db.execute('UPDATE prepared_requests SET requires_approval=1, approved_at=NULL WHERE request_id=?', (rid,))
-            db.execute('DELETE FROM prepared_approval_policy WHERE request_id=?', (rid,))
-            row = get_row(db, rid)
-        elif not p['operator_approval'] and row['requires_approval']:
-            db.execute('UPDATE prepared_requests SET requires_approval=0 WHERE request_id=?', (rid,))
-            row = get_row(db, rid)
-        if p['operator_approval'] and row['requires_approval'] and row['approved_at'] is not None:
-            approved = db.execute('SELECT policy_hash FROM prepared_approval_policy WHERE request_id=?', (rid,)).fetchone()
-            if not approved or approved['policy_hash'] != policy_hash(p):
-                db.execute('UPDATE prepared_requests SET approved_at=NULL WHERE request_id=?', (rid,))
-                db.execute('DELETE FROM prepared_approval_policy WHERE request_id=?', (rid,))
-                row = get_row(db, rid)
+        row = _reconcile(db, row, p, reasons)
         if p['operator_approval'] and row['requires_approval'] and row['approved_at'] is None:
             return {'request_id': rid, 'status': 'awaiting_approval', 'risk_reasons': reasons}
         for seconds, limit in ((3600, p['hourly_limit']), (86400, p['daily_limit'])):
@@ -237,12 +244,13 @@ def list_pending(config):
     policy = load_policy(config)
     result = []
     with transaction(config) as (db, now):
-        for row in db.execute("SELECT * FROM prepared_requests WHERE state='pending' ORDER BY created_at"):
+        for row in db.execute("SELECT * FROM prepared_requests WHERE state='pending' ORDER BY created_at").fetchall():
             payload = json.loads(row['payload_json'])
             try:
                 reasons = risk(payload, policy)
             except ValueError:
                 reasons = ['recipient_limit_exceeded']
+            row = _reconcile(db, row, policy, reasons)
             result.append({**status(db, row, row['request_id']), 'created_at': row['created_at'],
                            'payload': payload, 'risk_reasons': reasons})
     return result

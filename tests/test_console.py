@@ -1,5 +1,9 @@
+import asyncio
 import re
+import threading
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -9,6 +13,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from starlette.responses import PlainTextResponse
 from starlette.testclient import TestClient
 
 import console
@@ -22,6 +27,14 @@ from test_runtime import Harness, _names
 
 PASSWORD = "correct horse battery"
 BASE = "https://nas.example.invalid:8443"
+
+
+def _files(browser, expected):
+    """Replaced secrets disappear once the previous settings are no longer in use."""
+    deadline = time.monotonic() + 5
+    while len(found := list(browser.store.files.iterdir())) != expected and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return len(found) == expected
 
 
 class Browser:
@@ -215,7 +228,28 @@ def test_new_password_is_stored_but_never_shown(browser):
     assert "new secret" not in pages and settings.imap.password_file not in pages
     first = settings.imap.password_file
     browser.post("/servers", {**SERVERS, "imap_password": "second"})
-    assert browser.store.load().imap.password_file != first and len(list(browser.store.files.iterdir())) == 1
+    assert browser.store.load().imap.password_file != first and _files(browser, 1)
+
+
+def test_replaced_password_stays_until_running_requests_finish(browser):
+    browser.post("/servers", {**SERVERS, "imap_password": "first"})
+    old = Path(browser.store.load().imap.password_file)
+    release, entered = threading.Event(), threading.Event()
+
+    async def slow(_request):
+        entered.set()
+        await asyncio.to_thread(release.wait, 10)
+        return PlainTextResponse(old.read_text())
+
+    browser.runtime._slot.app.add_route("/slow", slow)
+    running = browser.harness.request("GET", "/slow")
+    assert entered.wait(10)
+    browser.post("/servers", {**SERVERS, "imap_password": "second"})
+    browser.post("/servers", {**SERVERS, "imap_password": "third"})
+    assert old.exists()
+    release.set()
+    assert running.result(10).text == "first"
+    assert _files(browser, 1) and not old.exists()
 
 
 @pytest.mark.parametrize("change", [
@@ -245,7 +279,7 @@ def test_direct_token_is_shown_once_and_replaces_the_old_one(browser):
 def test_reset_returns_to_the_mounted_file(browser):
     browser.post("/access/token", form="/access")
     browser.post("/access/reset", form="/access")
-    assert browser.store.active == browser.store.mounted and list(browser.store.files.iterdir()) == []
+    assert browser.store.active == browser.store.mounted and _files(browser, 0)
     assert "prepare_email" in _names(browser.harness)
 
 
@@ -317,7 +351,7 @@ def test_identity_stays_consistent_with_its_certificate(browser):
     identity = browser.store.load().identities["fixture"]
     assert identity.name == "New" and identity.signature == "Best\nMe" and identity.signing
     browser.post("/identities/fixture/certificate/remove", form="/identities/fixture")
-    assert browser.store.load().identities["fixture"].signing is None and list(browser.store.files.iterdir()) == []
+    assert browser.store.load().identities["fixture"].signing is None and _files(browser, 0)
 
 
 def test_identities_can_be_added_and_removed(browser):

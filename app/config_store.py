@@ -72,12 +72,13 @@ class ConfigStore:
     def reset(self):
         self.managed.unlink(missing_ok=True)
 
-    def remove_unused_files(self):
-        """Delete secrets that the active settings no longer refer to."""
+    def remove_unused_files(self, in_use=()):
+        """Delete secrets that neither the active settings nor the given ones refer to."""
         try:
             text = self.active.read_text(encoding="utf-8")
         except (OSError, UnicodeError):
             return
+        text += "".join(repr(settings.model_dump()) for settings in in_use)
         for path in self.files.iterdir():
             if path.name not in text:
                 path.unlink(missing_ok=True)
