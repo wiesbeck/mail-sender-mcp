@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Mail prüfen{% endblock %}
+{% block content %}
+<p><a href="/queue">Zurück zur Warteliste</a></p>
+<h1>{{ message.subject or "(ohne Betreff)" }}</h1>
+<section class="card">
+  <dl>
+    <dt>Status</dt><dd>{{ entry.status | status }}</dd>
+    {% if entry.risk_reasons %}<dt>Grund</dt><dd>{{ entry.risk_reasons | map("grund") | join(", ") }}</dd>{% endif %}
+    <dt>Von</dt><dd>{{ sender.name }} &lt;{{ sender.email }}&gt;</dd>
+    <dt>An</dt><dd>{{ message.to | join(", ") }}</dd>
+    {% if message.cc %}<dt>CC</dt><dd>{{ message.cc | join(", ") }}</dd>{% endif %}
+    {% if message.bcc %}<dt>BCC</dt><dd>{{ message.bcc | join(", ") }}</dd>{% endif %}
+    <dt>S/MIME</dt><dd>{{ "wird signiert" if message.sign else "ohne Signatur" }}</dd>
+    <dt>Gültig bis</dt><dd>{{ entry.expires_at_epoch | zeit }}</dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>{{ "Notiz" if message.forward else "Text" }}</h2>
+  {% if message.body_format == "html" %}
+  <iframe sandbox title="Vorschau der HTML-Mail" srcdoc="{{ message.body }}"></iframe>
+  <p class="quiet-text">Die Vorschau zeigt keine Bilder und keine Formatierung.</p>
+  <details><summary>Quelltext</summary><pre>{{ message.body }}</pre></details>
+  {% else %}<pre>{{ message.body }}</pre>{% endif %}
+</section>
+{% if message.forward %}
+{% set original = message.forward.original %}
+<section class="card">
+  <h2>Weitergeleitetes Original</h2>
+  <dl>
+    {% for key, value in original.items() %}<dt>{{ {"from": "Von", "to": "An", "subject": "Betreff", "date": "Datum", "cc": "CC"}.get(key, key) }}</dt><dd>{{ value }}</dd>{% endfor %}
+    <dt>Anhänge</dt><dd>{% for file in message.forward.attachments %}{{ file.filename }} ({{ file.content_type }}, {{ file.size }} Bytes)<br>{% else %}keine{% endfor %}</dd>
+  </dl>
+  {% if excerpt %}<h3>Textauszug</h3><pre>{{ excerpt }}</pre>{% endif %}
+</section>
+{% endif %}
+{% if not sending %}<p class="note error">Der Versand ist angehalten. Die Mail geht erst raus, wenn du ihn unter Regeln einschaltest.</p>{% endif %}
+<div class="actions">
+  {% if entry.status == "awaiting_approval" %}
+  <form method="post" action="/queue/{{ entry.request_id }}/approve"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sha256" value="{{ entry.sha256 }}"><button>Freigeben</button></form>
+  {% endif %}
+  <form method="post" action="/queue/{{ entry.request_id }}/reject"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sha256" value="{{ entry.sha256 }}"><button class="danger">Ablehnen</button></form>
+</div>
+<p class="quiet-text">Nach der Freigabe sendet der Agent die Mail. Bitte ihn darum, falls er nicht von selbst weitermacht. Vorgang {{ entry.request_id }}</p>
+{% endblock %}

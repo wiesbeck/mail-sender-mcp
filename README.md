@@ -70,6 +70,10 @@ Die weitergeleitete Mail enthält deine Notiz, einen Kopfblock und das Original 
 
 Vor dem Versand lädt der Server das Original erneut. Wurde es verschoben oder gelöscht, lautet der Status `not_sent` mit `source_unavailable`, bei geändertem Inhalt `source_changed`. In beiden Fällen wurde nichts verschickt, und du kannst einen neuen Vorgang vorbereiten.
 
+## Web-Konsole
+
+Freigaben, Verlauf und Einstellungen lassen sich im Browser verwalten, auch am Handy. Die Konsole hat einen eigenen Port und ein eigenes Passwort, über den MCP-Zugang ist sie nicht erreichbar. Sie ist standardmäßig aus. Wie du sie einschaltest, steht in der [Installationsanleitung](INSTALLATION.md#web-konsole).
+
 ## Vorgangs-ID und Speicherstatus
 
 Erzeuge pro beabsichtigtem Entwurf eine UUID als `request_id`. Wiederhole einen Aufruf mit derselben UUID und denselben Daten. Der Server gibt das gespeicherte Ergebnis zurück und führt höchstens einen IMAP-APPEND pro UUID aus. Andere Entwurfsdaten mit derselben UUID führen zu einem Fehler.

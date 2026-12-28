@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Warteliste{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="30;url=/queue?auto=1">{% endblock %}
+{% block content %}
+<h1>Warteliste</h1>
+{% for group, title in [("awaiting_approval", "Wartet auf deine Freigabe"), ("ready", "Bereit, wartet auf den Agent")] %}
+<h2>{{ title }}</h2>
+{% for item in entries if item.status == group %}
+<a class="card row" href="/queue/{{ item.request_id }}">
+  <strong>{{ item.payload.message.subject or "(ohne Betreff)" }}</strong>
+  <span>An {{ (item.payload.message.to + item.payload.message.cc + item.payload.message.bcc) | join(", ") }}</span>
+  <small>{% if item.risk_reasons %}{{ item.risk_reasons | map("grund") | join(", ") }} · {% endif %}gültig bis {{ item.expires_at_epoch | zeit }}</small>
+</a>
+{% else %}<p class="quiet-text">Nichts offen.</p>{% endfor %}
+{% endfor %}
+<p class="quiet-text">Die Seite aktualisiert sich alle 30 Sekunden.</p>
+{% endblock %}

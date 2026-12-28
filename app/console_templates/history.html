@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Verlauf{% endblock %}
+{% block content %}
+<h1>Verlauf</h1>
+<h2>Letzte 100 Mails</h2>
+{% for row in sent %}
+<article class="card row">
+  <strong>{{ row.message.subject or "(ohne Betreff)" }}</strong>
+  <span>An {{ ((row.message.to or []) + (row.message.cc or []) + (row.message.bcc or [])) | join(", ") }}</span>
+  <small>{{ row.created_at | zeit }} · {{ row.state | status }}{% if row.result.signed %} · signiert{% endif %}{% if row.result.error %} · {{ row.result.error }}{% endif %}</small>
+</article>
+{% else %}<p class="quiet-text">Noch keine Mails.</p>{% endfor %}
+<h2>Aktionen in der Konsole</h2>
+<ul class="events">
+{% for row in events %}<li>{{ row.started_at | zeit }} · {{ {"console_approve": "Freigabe", "console_reject": "Ablehnung", "console_settings": "Einstellungen geändert", "console_reset": "Zurückgesetzt"}.get(row.phase, row.phase) }}{% if row.status in ("validation_error", "operation_error") %} (fehlgeschlagen){% endif %}{% if row.request_id %} · {{ row.request_id }}{% endif %}</li>
+{% else %}<li>Noch keine.</li>{% endfor %}
+</ul>
+{% endblock %}

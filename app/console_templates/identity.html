@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "fields.html" as f %}
+{% block title %}{{ sender.name }}{% endblock %}
+{% block content %}
+<p><a href="/identities">Alle Identitäten</a></p>
+<h1>{{ sender.name }}</h1>
+<form method="post" class="card">
+  <h2>Absender</h2>
+  {{ f.hidden(csrf, revision) }}
+  {{ f.text("name", "Name", sender.name) }}
+  {{ f.text("email", "E-Mail-Adresse", sender.email, type="email") }}
+  <label>Textsignatur<textarea name="signature" rows="6">{{ "\n" }}{{ sender.signature or "" }}</textarea><small>Steht unter jeder Mail und jedem Entwurf.</small></label>
+  {% if default %}<p class="quiet-text">Das ist die Standardidentität.</p>{% else %}{{ f.check("default", "Als Standard verwenden", false) }}{% endif %}
+  <button>Speichern</button>
+  <p class="quiet-text">Nach einer Änderung muss der Agent wartende Mails dieser Identität neu vorbereiten.</p>
+</form>
+<section class="card">
+  <h2>S/MIME-Zertifikat</h2>
+  {% if certificate %}
+  <dl>
+    <dt>Status</dt><dd>{% if certificate.signing_ready %}einsatzbereit{% else %}<span class="bad">nicht einsatzbereit</span>{% endif %}</dd>
+    {% if certificate.valid_until %}
+    <dt>Gültig bis</dt><dd>{{ certificate.valid_until | zeit }}, noch {{ certificate.remaining_days }} Tage</dd>
+    <dt>Aussteller</dt><dd>{{ certificate.issuer }}</dd>
+    <dt>SHA-256</dt><dd class="code">{{ certificate.sha256_fingerprint }}</dd>
+    {% endif %}
+  </dl>
+  {% else %}<p>Mails dieser Identität werden nicht signiert.</p>{% endif %}
+  <form method="post" action="/identities/{{ id }}/certificate" enctype="multipart/form-data">
+    {{ f.hidden(csrf, revision) }}
+    <label>Zertifikat mit privatem Schlüssel<input type="file" name="certificate" accept=".p12,.pfx" required><small>Datei im Format .p12 oder .pfx</small></label>
+    {{ f.secret("certificate_password", "Passwort der Datei", "") }}
+    <details><summary>Zertifikatskette</summary>
+    <label>Zwischenzertifikat (PEM)<input type="file" name="intermediate_file" accept=".pem,.crt,.cer"></label>
+    {% if sender.signing and sender.signing.intermediate_file %}{{ f.check("drop_intermediate_file", "Bisheriges Zwischenzertifikat nicht übernehmen", false) }}{% endif %}
+    <label>Eigene CA-Zertifikate (PEM)<input type="file" name="trust_bundle_file" accept=".pem,.crt,.cer"></label>
+    {% if sender.signing and sender.signing.trust_bundle_file %}{{ f.check("drop_trust_bundle_file", "Bisherige CA-Zertifikate nicht übernehmen", false) }}{% endif %}
+    </details>
+    <button>{{ "Zertifikat ersetzen" if certificate else "Zertifikat hinzufügen" }}</button>
+  </form>
+  {% if certificate %}
+  <details><summary>Zertifikat entfernen</summary>
+  <p>Mails dieser Identität gehen danach ohne S/MIME-Signatur raus.</p>
+  <form method="post" action="/identities/{{ id }}/certificate/remove">{{ f.hidden(csrf, revision) }}<button class="danger">Zertifikat entfernen</button></form></details>
+  {% endif %}
+</section>
+{% if not default and not only %}
+<details class="card"><summary>Identität entfernen</summary>
+<form method="post" action="/identities/{{ id }}/remove">{{ f.hidden(csrf, revision) }}<button class="danger">Identität entfernen</button></form></details>
+{% endif %}
+{% endblock %}

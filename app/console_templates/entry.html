@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Mail Sender</title>
+<link rel="stylesheet" href="/console.css">
+</head>
+<body class="entry">
+<main>
+<h1>{{ self.title() }}</h1>
+{% if error %}<p class="note error" role="alert">{{ error }}</p>{% endif %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

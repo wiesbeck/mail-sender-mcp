@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Übersicht{% endblock %}
+{% block content %}
+<h1>Übersicht</h1>
+<div class="grid">
+  <section class="card">
+    <h2>Warteliste</h2>
+    <p class="big">{{ waiting }}</p>
+    <p>{{ "Mail wartet" if waiting == 1 else "Mails warten" }} auf deine Freigabe.</p>
+    <a class="button{{ '' if waiting else ' quiet' }}" href="/queue">Warteliste öffnen</a>
+  </section>
+  <section class="card">
+    <h2>Versand</h2>
+    {% if settings.mode != "send" %}<p>Nur Entwürfe, kein Versand.</p>
+    {% else %}
+    <p>{{ "Eingeschaltet" if settings.security.send_enabled else "Angehalten" }}</p>
+    <dl>
+      <dt>Letzte Stunde</dt><dd>{{ usage[0] }} von {{ settings.security.hourly_limit }}</dd>
+      <dt>Letzte 24 Stunden</dt><dd>{{ usage[1] }} von {{ settings.security.daily_limit }}</dd>
+    </dl>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Zertifikate</h2>
+    {% for item in certificates %}
+    <p><strong>{{ item.email }}</strong><br>
+    {% if item.signing_ready %}gültig, noch {{ item.remaining_days }} Tage{% else %}<span class="bad">nicht einsatzbereit</span>{% endif %}</p>
+    {% else %}<p>Keine Identität signiert ihre Mails.</p>{% endfor %}
+  </section>
+</div>
+<p class="quiet-text">{% if managed %}Es gelten die Einstellungen aus dieser Konsole. Änderungen an der eingebundenen Datei haben keine Wirkung.{% else %}Es gilt die eingebundene Einstellungsdatei. Mit der ersten Änderung übernimmt die Konsole.{% endif %}</p>
+{% endblock %}

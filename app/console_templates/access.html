@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% import "fields.html" as f %}
+{% block title %}Zugang{% endblock %}
+{% block content %}
+<h1>Zugang</h1>
+{% if token %}
+<section class="card"><h2>Neuer Direkt-Token</h2><p>Er wird nur jetzt angezeigt. Der bisherige gilt nicht mehr.</p><pre>{{ token }}</pre></section>
+{% endif %}
+{% if settings %}
+<section class="card">
+  <h2>Agenten</h2>
+  <dl>
+    <dt>Tunnel</dt><dd>{{ "eingerichtet" if settings.access.tunnel_token_file else "nicht eingerichtet" }}</dd>
+    <dt>Direktzugriff</dt><dd>{{ "eingerichtet" if settings.access.direct_token_file else "nicht eingerichtet" }}</dd>
+  </dl>
+  <p class="quiet-text">OpenAI-Key, Tunnel-ID und Tunnel-Token gehören auch zum Container des Tunnels. Du änderst sie in dessen Dateien.</p>
+  <details><summary>{{ "Direkt-Token erneuern" if settings.access.direct_token_file else "Direktzugriff einrichten" }}</summary>
+  <p>Damit verbindet sich ein Agent ohne Tunnel. Erreichbar ist der Zugang nur, wenn Port 8000 in Docker veröffentlicht ist.</p>
+  <form method="post" action="/access/token">{{ f.hidden(csrf, revision) }}<button>Token erzeugen</button></form></details>
+</section>
+{% endif %}
+<form method="post" action="/access/password" class="card">
+  <h2>Passwort der Konsole</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Bisheriges Passwort<input type="password" name="current" autocomplete="current-password" required></label>
+  <label>Neues Passwort<input type="password" name="password" autocomplete="new-password" minlength="{{ minimum }}" required></label>
+  <label>Neues Passwort wiederholen<input type="password" name="repeat" autocomplete="new-password" required></label>
+  <button>Passwort ändern</button>
+</form>
+{% if managed %}
+<details class="card"><summary>Auf die eingebundene Datei zurücksetzen</summary>
+<p>Alle Änderungen aus dieser Konsole gehen verloren, auch hier hinterlegte Passwörter und Zertifikate. Das Passwort der Konsole bleibt.</p>
+<form method="post" action="/access/reset"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Zurücksetzen</button></form></details>
+{% endif %}
+{% endblock %}

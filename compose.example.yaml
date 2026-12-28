@@ -33,6 +33,10 @@ services:
     image: ${MAIL_SENDER_IMAGE:?Use the image reference from the GitHub release}
     ports: # Direct access. Remove this block for tunnel-only access.
       - "127.0.0.1:8000:8000"
+      # - "8443:8443"  # Web console. Keep this port inside your home network.
+    # environment:
+    #   MAIL_SENDER_CONSOLE: "on"
+    #   TZ: Europe/Berlin
     volumes:
       - type: bind
         source: ./config/settings.yaml

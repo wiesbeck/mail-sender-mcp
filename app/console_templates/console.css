@@ -1,0 +1,49 @@
+:root { color-scheme: light dark; --bg: #f5f5f2; --card: #fff; --text: #1d2321; --soft: #5c6663; --line: #d9ddda; --accent: #0f6b5c; --on-accent: #fff; --bad: #a92b1d; --bad-bg: #fbe9e6; --ok-bg: #e3f2ee; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151918; --card: #1e2423; --text: #e8ecea; --soft: #a2adaa; --line: #37403d; --accent: #6fcab8; --on-accent: #10201c; --bad: #ff9d8f; --bad-bg: #40201c; --ok-bg: #1b3631; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; padding: .75rem 1rem; background: var(--card); border-bottom: 1px solid var(--line); }
+nav { display: flex; flex: 1; gap: .25rem; overflow-x: auto; }
+nav a { padding: .4rem .65rem; border-radius: 6px; color: var(--text); text-decoration: none; white-space: nowrap; }
+nav a:hover { background: var(--bg); }
+nav a[aria-current] { background: var(--accent); color: var(--on-accent); }
+main { max-width: 52rem; margin: 0 auto; padding: 1rem 1rem 4rem; }
+.entry main { max-width: 26rem; padding-top: 12vh; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 1rem 0; overflow-wrap: anywhere; }
+h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
+main > h2 { margin-top: 1.75rem; }
+h3 { font-size: 1rem; }
+a { color: var(--accent); }
+.card { display: block; margin: 0 0 1rem; padding: 1.1rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.grid .card { margin: 0; }
+.row { display: grid; gap: .15rem; margin-bottom: .6rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+a.row:hover { border-color: var(--accent); }
+.big { margin: 0; font-size: 2.5rem; font-weight: 650; line-height: 1.1; }
+small, .quiet-text { color: var(--soft); font-size: .875rem; }
+label { display: block; margin: 0 0 1rem; font-weight: 550; }
+label small { display: block; margin-top: .25rem; font-weight: 400; }
+input:not([type=checkbox]), textarea, select { display: block; width: 100%; margin-top: .3rem; padding: .55rem .65rem; border: 1px solid var(--soft); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+textarea { resize: vertical; }
+.check { display: flex; gap: .65rem; align-items: flex-start; }
+.check input { width: 1.15rem; height: 1.15rem; margin: .2rem 0 0; accent-color: var(--accent); flex: none; }
+button, .button { display: inline-block; padding: .6rem 1.1rem; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.quiet, .plain, .danger { background: transparent; color: var(--accent); }
+.plain { border-color: transparent; padding: .4rem .5rem; }
+.danger { border-color: var(--bad); color: var(--bad); }
+form + form { margin-top: .75rem; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.actions form { margin: 0; }
+.note { padding: .7rem .9rem; border-radius: 8px; background: var(--ok-bg); overflow-wrap: anywhere; }
+.note.error { background: var(--bad-bg); color: var(--bad); }
+.note.error a, .bad { color: var(--bad); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 0; }
+dt { color: var(--soft); }
+dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: .9rem/1.5 ui-monospace, monospace; }
+.code { font: .8rem/1.5 ui-monospace, monospace; }
+iframe { width: 100%; height: 22rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+summary { cursor: pointer; margin: .5rem 0; font-weight: 550; }
+.events { padding-left: 1.2rem; overflow-wrap: anywhere; }
+@media (max-width: 40rem) { header { padding: .6rem .75rem; } nav { order: 3; flex-basis: 100%; flex-wrap: wrap; } header form { margin-left: auto; } dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: .5rem; } }

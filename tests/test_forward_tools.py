@@ -147,5 +147,5 @@ def test_image_contains_every_module():
     copied = (root / "Dockerfile").read_text(encoding="utf-8").split()
     allowed = (root / ".dockerignore").read_text(encoding="utf-8").splitlines()
     modules = {f"app/{path.name}" for path in (root / "app").glob("*.py")}
-    assert modules - set(copied) == set()
+    assert modules - set(copied) == set() and "app/console_templates" in copied
     assert modules - {line.removeprefix("!") for line in allowed if line.startswith("!")} == set()

@@ -162,3 +162,27 @@ def find_draft(message_id: str, *, config) -> dict | None:
                 imap.logout()
             except Exception:
                 pass
+
+
+def check_imap(config, folders) -> dict:
+    """Log in and open the given folders read-only. Changes nothing."""
+    imap = None
+    try:
+        password = _password(config)
+        imap = imaplib.IMAP4_SSL(
+            config["host"],
+            config["port"],
+            ssl_context=ssl.create_default_context(),
+            timeout=config["timeout"],
+        )
+        imap.login(config["username"], password)
+        missing = [folder for folder in folders if imap.select(_quoted(folder), readonly=True)[0] != "OK"]
+        return {"status": "folder_missing" if missing else "ok", "missing": missing}
+    except Exception as exc:
+        return {"status": "error", "error": type(exc).__name__}
+    finally:
+        if imap is not None:
+            try:
+                imap.logout()
+            except Exception:
+                pass
