@@ -1,0 +1,11 @@
+{% extends "entry.html" %}
+{% block title %}Konsole einrichten{% endblock %}
+{% block content %}
+<p>Den Einrichtungscode findest du im Log des Containers, in der Zeile „setup code“.</p>
+<form method="post" class="card">
+  <label>Einrichtungscode<input name="code" autocomplete="off" required autofocus></label>
+  <label>Neues Passwort<input type="password" name="password" autocomplete="new-password" minlength="{{ minimum }}" required><small>Mindestens {{ minimum }} Zeichen.</small></label>
+  <label>Passwort wiederholen<input type="password" name="repeat" autocomplete="new-password" required></label>
+  <button>Einrichten</button>
+</form>
+{% endblock %}

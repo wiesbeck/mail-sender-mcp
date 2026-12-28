@@ -55,9 +55,35 @@ Mit `identities.<id>.signature` hinterlegst du pro Absender eine Textsignatur f�
 
 Für S/MIME legst du im privaten Unterordner `signing/` die PKCS#12-Datei und die Passwortdatei ab. Aktiviere den zugehörigen Mount in `compose.yaml` und setze `identities.<id>.signing` in `config/settings.yaml`. Optional sind ein Zwischenzertifikat und ein abweichendes CA-Bundle. Schlägt die konfigurierte Signatur fehl, stoppt der Versandversuch.
 
-Standardmäßig verlangt der Versand eine separate lokale Freigabe. Prüfe zuerst die Vorschau aus `prepare_email`. Rufe für die Vorgangs-ID `docker compose exec mail-sender python /app/container_server.py approve <Vorgangs-ID>` auf und bestätige den angezeigten Inhalt mit `APPROVE`. Erst der anschließende Aufruf von `send_email` sendet die freigegebene Nachricht. Mit `security.operator_approval: false` entfällt dieser separate Schritt. Empfängerregeln, Versandlimits und die Bestätigung im MCP-Client gelten weiterhin.
+Standardmäßig verlangt der Versand eine separate lokale Freigabe. Prüfe zuerst die Vorschau aus `prepare_email`. Rufe für die Vorgangs-ID `docker compose exec mail-sender python /app/container_server.py approve <Vorgangs-ID>` auf und bestätige den angezeigten Inhalt mit `APPROVE`. Erst der anschließende Aufruf von `send_email` sendet die freigegebene Nachricht. Bequemer geht das in der [Web-Konsole](#web-konsole). Mit `security.operator_approval: false` entfällt dieser separate Schritt. Empfängerregeln, Versandlimits und die Bestätigung im MCP-Client gelten weiterhin.
 
 `check_status` prüft die SMTP-Anmeldung, `list_certificates` meldet die Signierbereitschaft und `get_audit_report` liefert die Versandstatistik. `get_send_status` zeigt den gespeicherten Zustand eines Vorgangs. Bei unklarer Zustellung prüfe diesen Status und den IMAP-Ordner für gesendete Nachrichten, bevor du über einen weiteren Versand entscheidest.
+
+## Web-Konsole
+
+In der Konsole gibst du wartende Mails frei oder lehnst sie ab und verwaltest Server, Passwörter, Identitäten, Signaturen, S/MIME-Zertifikate und Regeln. Sie ist standardmäßig aus. Schalte sie in der Compose-Datei unter `services.mail-sender` ein und stelle das gesamte Projekt neu bereit:
+
+```yaml
+    ports:
+      - "8443:8443"
+    environment:
+      MAIL_SENDER_CONSOLE: "on"
+      TZ: Europe/Berlin
+```
+
+1. Suche im Log des Containers `mail-sender` die Zeile `Mail Sender console setup code`.
+2. Öffne `https://<Adresse des Docker-Hosts>:8443`. Das Zertifikat erzeugt der Server selbst, deshalb warnt der Browser einmalig. Vergleiche den Fingerabdruck mit der Zeile im Log, bevor du fortfährst.
+3. Gib den Code ein und vergib ein eigenes Passwort. Teile es keinem Agent mit: Wer es kennt, kann Mails freigeben.
+
+Gib Port 8443 nur im Heimnetz frei, nicht im Internet. Verwendest du einen Reverse-Proxy, muss er per HTTPS erreichbar sein und den ursprünglichen `Host`-Header weitergeben.
+
+**Einstellungen:** Mit der ersten Änderung speichert die Konsole eine eigene Fassung unter `/data/console`. Ab dann haben Änderungen an der eingebundenen `settings.yaml` keine Wirkung mehr. Unter **Zugang** kannst du auf die eingebundene Datei zurücksetzen. Neue Einstellungen prüft der Server zuerst und übernimmt sie dann ohne Neustart. Auch Passwörter und private Schlüssel aus der Konsole liegen in `/data/console`. Schütze Sicherungen dieses Verzeichnisses entsprechend.
+
+**Nicht in der Konsole:** OpenAI-Key, Tunnel-ID und Tunnel-Token gehören auch zum Container `tunnel-client`. Du änderst sie weiterhin in dessen Dateien.
+
+**Passwort vergessen:** Rufe `docker compose exec mail-sender python /app/container_server.py reset-console-password` auf und öffne die Konsole. Der neue Einrichtungscode steht im Log.
+
+**Rückweg auf eine ältere Version:** v0.1.1 und älter lesen nur die eingebundene Datei. Übertrage Änderungen aus der Konsole vorher dorthin.
 
 ## Weiterleiten aus dem Posteingang
 

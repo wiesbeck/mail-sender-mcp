@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% import "fields.html" as f %}
+{% block title %}Identitäten{% endblock %}
+{% block content %}
+<h1>Identitäten</h1>
+{% for id, item in settings.identities.items() %}
+<a class="card row" href="/identities/{{ id }}">
+  <strong>{{ item.name }}</strong><span>{{ item.email }}</span>
+  <small>{{ id }}{% if id == settings.default_identity %} · Standard{% endif %} · {{ "S/MIME" if item.signing else "ohne Zertifikat" }}{% if item.signature %} · Textsignatur{% endif %}</small>
+</a>
+{% endfor %}
+<form method="post" class="card">
+  <h2>Identität hinzufügen</h2>
+  {{ f.hidden(csrf, revision) }}
+  {{ f.text("id", "Kürzel", "", "Damit wählt der Agent den Absender, zum Beispiel privat.") }}
+  {{ f.text("name", "Name", "") }}
+  {{ f.text("email", "E-Mail-Adresse", "", type="email") }}
+  <button>Hinzufügen</button>
+</form>
+{% endblock %}

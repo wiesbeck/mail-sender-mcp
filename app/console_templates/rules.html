@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% import "fields.html" as f %}
+{% block title %}Regeln{% endblock %}
+{% block content %}
+{% set rules = settings.security %}
+<h1>Regeln</h1>
+<form method="post">
+{{ f.hidden(csrf, revision) }}
+<section class="card">
+  <h2>Versand</h2>
+  {{ f.check("send_enabled", "Versand eingeschaltet", rules.send_enabled, "Aus: Es geht keine Mail raus, auch keine freigegebene.") }}
+</section>
+<section class="card">
+  <h2>Freigaben</h2>
+  {{ f.check("operator_approval", "Freigaben verwenden", rules.operator_approval, "Aus: Der Agent sendet alles ohne deine Freigabe.") }}
+  {{ f.check("approval_for_all", "Jede Mail freigeben", rules.approval_for_all, "Gilt auch für Adressen auf der Vertrauensliste.") }}
+  {{ f.check("approval_for_untrusted", "Unbekannte Empfänger freigeben", rules.approval_for_untrusted) }}
+  {{ f.check("approval_for_bcc", "Mails mit Blindkopie freigeben", rules.approval_for_bcc) }}
+  {{ f.text("approval_above", "Freigabe bei mehr als so vielen Empfängern", rules.approval_above, type="number") }}
+  {{ f.text("expiry_minutes", "Vorbereitete Mails verfallen nach Minuten", rules.expiry_minutes, type="number") }}
+</section>
+<section class="card">
+  <h2>Vertrauensliste</h2>
+  <label>Adressen, eine pro Zeile<textarea name="trusted_recipients" rows="12" spellcheck="false">{{ "\n" }}{{ rules.trusted_recipients | join("\n") }}</textarea><small>An diese Adressen darf der Agent ohne Freigabe senden, solange keine andere Regel greift.</small></label>
+</section>
+<section class="card">
+  <h2>Grenzen</h2>
+  {{ f.text("hourly_limit", "Mails pro Stunde", rules.hourly_limit, type="number") }}
+  {{ f.text("daily_limit", "Mails pro Tag", rules.daily_limit, type="number") }}
+  {{ f.text("max_recipients", "Empfänger pro Mail", rules.max_recipients, type="number") }}
+</section>
+<section class="card">
+  <h2>Weiterleiten aus dem Posteingang</h2>
+  {{ f.check("forwarding", "Weiterleiten erlauben", settings.forwarding is not none, "Der Agent sieht Absender und Betreff neuer Mails. Unbekannte Empfänger müssen dafür freigabepflichtig sein.") }}
+  {{ f.text("folder", "Ordner", settings.forwarding.folder if settings.forwarding else "INBOX") }}
+  {{ f.text("max_age_hours", "Zeitraum in Stunden", settings.forwarding.max_age_hours if settings.forwarding else 24, "1 bis 168", "number") }}
+</section>
+<button>Speichern</button>
+</form>
+{% endblock %}

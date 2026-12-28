@@ -18,3 +18,9 @@
 !app/forward_message.py
 !app/forward_tools.py
 !app/inbox.py
+!app/config_store.py
+!app/console.py
+!app/console_auth.py
+!app/runtime.py
+!app/console_templates/
+!app/console_templates/*

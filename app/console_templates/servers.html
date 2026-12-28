@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "fields.html" as f %}
+{% block title %}Server{% endblock %}
+{% block content %}
+<h1>Server</h1>
+<form method="post">
+{{ f.hidden(csrf, revision) }}
+<section class="card">
+  <h2>IMAP</h2>
+  {{ f.text("imap_host", "Server", settings.imap.host) }}
+  {{ f.text("imap_port", "Port", settings.imap.port, "TLS ist Pflicht, üblich ist 993.", "number") }}
+  {{ f.text("imap_username", "Benutzername", settings.imap.username) }}
+  {{ f.secret("imap_password", "Passwort") }}
+  {{ f.text("drafts", "Ordner für Entwürfe", settings.imap.folders.drafts, "In IMAP-Schreibweise, zum Beispiel Entw&APw-rfe für Entwürfe.") }}
+  {{ f.text("sent", "Ordner für Gesendetes", settings.imap.folders.sent, required=false) }}
+</section>
+<section class="card">
+  <h2>SMTP</h2>
+  {{ f.check("send_mode", "Versandmodus", settings.mode == "send", "Aus: Der Agent kann nur Entwürfe anlegen.") }}
+  {{ f.text("smtp_host", "Server", settings.smtp.host if settings.smtp else "", required=false) }}
+  {{ f.text("smtp_port", "Port", settings.smtp.port if settings.smtp else 465, type="number") }}
+  <label>Verschlüsselung<select name="tls_mode">
+    {% for value, label in [("implicit", "TLS (üblich: Port 465)"), ("starttls", "STARTTLS (üblich: Port 587)")] %}<option value="{{ value }}"{{ " selected" if settings.smtp and settings.smtp.tls_mode == value }}>{{ label }}</option>{% endfor %}
+  </select></label>
+  {{ f.text("smtp_username", "Benutzername", settings.smtp.username if settings.smtp else "", required=false) }}
+  {{ f.secret("smtp_password", "Passwort") }}
+  {{ f.check("archive_bcc_header", "BCC in der eigenen Kopie vermerken", settings.smtp.archive_bcc_header if settings.smtp else true) }}
+</section>
+<button>Speichern und prüfen</button>
+</form>
+<form method="post" action="/servers/check">{{ f.hidden(csrf, revision) }}<button class="quiet">Nur Verbindung prüfen</button></form>
+{% endblock %}

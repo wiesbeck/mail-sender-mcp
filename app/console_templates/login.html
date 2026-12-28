@@ -1,0 +1,8 @@
+{% extends "entry.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block content %}
+<form method="post" class="card">
+  <label>Passwort der Konsole<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+  <button>Anmelden</button>
+</form>
+{% endblock %}

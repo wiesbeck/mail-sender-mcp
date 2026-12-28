@@ -39,7 +39,7 @@ def register_mail_tools(mcp, config):
         Use a separate UUID for each intended message. Present the exact preview
         and obtain explicit user approval before calling send_email. For
         awaiting_approval, ask the operator to approve the stored preview in the
-        local CLI. Never create a replacement ID to retry uncertain delivery.
+        web console or local CLI. The status rejected is final. Never create a replacement ID to retry uncertain delivery.
         """
         return prepare(config, request_id, to, subject, body, cc, bcc, identity, body_format)
 

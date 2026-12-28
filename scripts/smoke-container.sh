@@ -58,7 +58,8 @@ chmod 644 "$fixture/settings.yaml"
 
 run_args=(run --detach --name "$container" --network none --read-only
   --tmpfs /tmp:rw,noexec,nosuid,size=64m
-  --tmpfs /data:rw,noexec,nosuid,size=64m
+  --tmpfs /data:rw,noexec,nosuid,size=64m,uid=10001,gid=10001,mode=700
+  --env MAIL_SENDER_CONSOLE=on
   --mount "type=bind,src=$fixture/settings.yaml,dst=/config/settings.yaml,readonly"
   --mount "type=bind,src=$fixture/secrets/imap-password,dst=/run/secrets/imap-password,readonly"
   --mount "type=bind,src=$fixture/secrets/direct-token,dst=/run/secrets/direct-token,readonly")
@@ -126,5 +127,18 @@ with urllib.request.urlopen(request, timeout=5) as response:
     if payload.get("result", {}).get("serverInfo", {}).get("name") != "Mail Sender MCP":
         raise SystemExit("Authenticated MCP initialize returned an unexpected response")
 PY
+
+docker exec -i "$container" python - <<'PY'
+import ssl
+import urllib.request
+
+# The console uses its own self-signed certificate.
+context = ssl._create_unverified_context()
+for path, expected in (("/", b"Einrichtungscode"), ("/console.css", b"--accent")):
+    with urllib.request.urlopen("https://127.0.0.1:8443" + path, context=context, timeout=5) as response:
+        if response.status != 200 or expected not in response.read():
+            raise SystemExit(f"Unexpected console response for {path}")
+PY
+docker logs "$container" 2>&1 | grep -q 'console setup code: ' || { printf 'Setup code missing in the log\n' >&2; exit 1; }
 
 printf 'Container smoke check passed (%s)\n' "$image"
