@@ -139,6 +139,6 @@ for path, expected in (("/", b"Einrichtungscode"), ("/console.css", b"--accent")
         if response.status != 200 or expected not in response.read():
             raise SystemExit(f"Unexpected console response for {path}")
 PY
-docker logs "$container" 2>&1 | grep -q 'console setup code: ' || { printf 'Setup code missing in the log\n' >&2; exit 1; }
+docker logs "$container" 2>&1 | grep 'console setup code: ' >/dev/null || { printf 'Setup code missing in the log\n' >&2; exit 1; }
 
 printf 'Container smoke check passed (%s)\n' "$image"
