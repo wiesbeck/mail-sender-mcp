@@ -232,6 +232,34 @@ def dispatch(config, request_id, operation):
     return audited(config, 'dispatch', request_id, lambda: _dispatch(config, request_id, operation))
 
 
+def list_pending(config):
+    """Return all prepared messages that still wait for approval or for the agent."""
+    policy = load_policy(config)
+    result = []
+    with transaction(config) as (db, now):
+        for row in db.execute("SELECT * FROM prepared_requests WHERE state='pending' ORDER BY created_at"):
+            payload = json.loads(row['payload_json'])
+            try:
+                reasons = risk(payload, policy)
+            except ValueError:
+                reasons = ['recipient_limit_exceeded']
+            result.append({**status(db, row, row['request_id']), 'created_at': row['created_at'],
+                           'payload': payload, 'risk_reasons': reasons})
+    return result
+
+
+def reject(config, request_id, digest):
+    """Withdraw a prepared message for good and delete its content."""
+    rid = request_key(request_id)
+    with transaction(config) as (db, now):
+        row = get_row(db, rid)
+        if not row or row['state'] != 'pending' or row['digest'] != digest:
+            raise ValueError('Request no longer available or changed')
+        db.execute("UPDATE prepared_requests SET state='rejected', payload_json=NULL, approved_at=NULL WHERE request_id=?", (rid,))
+        db.execute('DELETE FROM prepared_approval_policy WHERE request_id=?', (rid,))
+        return status(db, get_row(db, rid), rid)
+
+
 def approval_preview(config, request_id):
     rid = request_key(request_id)
     with transaction(config) as (db, now):
