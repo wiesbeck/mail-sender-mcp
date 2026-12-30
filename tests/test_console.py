@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from pathlib import Path
 from uuid import uuid4
 
@@ -23,6 +24,7 @@ import container_server
 import gate
 from config_store import ConfigStore
 from console_auth import ConsoleAuth
+from forward_message import inspect_source
 from runtime import Runtime
 from test_portable_send_api import _send_config
 from test_runtime import Harness, _names
@@ -177,13 +179,39 @@ def test_rejected_mail_is_not_sent(browser):
     assert browser.http.get(f"/queue/{rid}").status_code == 303
 
 
+def _forward(browser, raw):
+    """A prepared forward as the tool prepare_forward stores it, and its page in the console."""
+    details = inspect_source(raw)
+    excerpt, rid = details.pop("excerpt"), str(uuid4())
+    gate.prepare(browser.config, rid, ["you@example.invalid"], "Fwd", "Note", excerpt=excerpt,
+                 forward={"message_ref": "1:2", "sha256": "0" * 64, **details})
+    return browser.page(f"/queue/{rid}")
+
+
+def _original(plain, html=None, files=()):
+    message = EmailMessage()
+    message["From"], message["Subject"], message["To"] = '"<i>shop</i>" <shop@example.invalid>', "Booking", "me@example.invalid"
+    message.set_content(plain)
+    if html:
+        message.add_alternative(html, subtype="html")
+    for name, size in files:
+        message.add_attachment(b"x" * size, maintype="application", subtype="pdf", filename=name)
+    return message.as_bytes()
+
+
 def test_forwarded_mail_shows_the_original(browser):
-    rid = str(uuid4())
-    gate.prepare(browser.config, rid, ["you@example.invalid"], "Fwd", "Note", excerpt="Table for two", forward={
-        "message_ref": "1:2", "sha256": "0" * 64, "original": {"from": "<i>shop</i>", "subject": "Booking"},
-        "attachments": [{"filename": "a.pdf", "content_type": "application/pdf", "size": 10}]})
-    html = browser.page(f"/queue/{rid}")
-    assert "Table for two" in html and "a.pdf" in html and "&lt;i&gt;shop" in html
+    html = _forward(browser, _original("Hello <b>,\n\nTable for two", files=[("a.pdf", 10), ("b.pdf", 2_340_000)]))
+    assert "<pre>Hello &lt;b&gt;,\n\nTable for two" in html and "&lt;i&gt;shop" in html and "<i>shop" not in html
+    assert "a.pdf (application/pdf, 10 Bytes)" in html and "b.pdf (application/pdf, 2,3 MB)" in html
+    assert "truncated" not in html and "&#39;text&#39;" not in html
+    assert "gekürzt" not in html and "zwei verschiedene Texte" not in html
+
+
+def test_forwarded_mail_warns_when_the_preview_is_not_everything(browser):
+    long = _forward(browser, _original("word " * 20_000))
+    assert "Der Text ist gekürzt" in long and "zwei verschiedene Texte" not in long
+    two = _forward(browser, _original("Pay 900 EUR", "<p>Pay 90 EUR</p>"))
+    assert "zwei verschiedene Texte" in two and "Pay 900 EUR" in two and "Pay 90 EUR" in two
 
 
 def test_rules_apply_to_the_running_server(browser):

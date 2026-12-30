@@ -77,6 +77,13 @@ _LABELS = {
 }
 
 
+def _size(count):
+    for unit, step in (("MB", 1_000_000), ("KB", 1_000)):
+        if count >= step:
+            return f"{count / step:.1f} {unit}".replace(".", ",")
+    return f"{count} Bytes"
+
+
 class ConsoleError(ValueError):
     """Shown to the operator. Must not contain secrets."""
 
@@ -195,6 +202,7 @@ class Console:
             loader=FileSystemLoader(_HERE / "console_templates"), autoescape=True,
             trim_blocks=True, lstrip_blocks=True)
         self._pages.filters["zeit"] = self._time
+        self._pages.filters["groesse"] = _size
         self._pages.filters["status"] = lambda value: _STATES.get(value, value)
         self._pages.filters["grund"] = lambda value: _REASONS.get(value, value)
 
