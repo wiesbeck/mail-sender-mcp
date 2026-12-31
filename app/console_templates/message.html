@@ -29,9 +29,16 @@
   <h2>Weitergeleitetes Original</h2>
   <dl>
     {% for key, value in original.items() %}<dt>{{ {"from": "Von", "to": "An", "subject": "Betreff", "date": "Datum", "cc": "CC"}.get(key, key) }}</dt><dd>{{ value }}</dd>{% endfor %}
-    <dt>Anhänge</dt><dd>{% for file in message.forward.attachments %}{{ file.filename }} ({{ file.content_type }}, {{ file.size }} Bytes)<br>{% else %}keine{% endfor %}</dd>
+    <dt>Anhänge</dt><dd>{% for file in message.forward.attachments %}{{ file.filename }} ({{ file.content_type }}, {{ file.size_bytes | groesse }}{{ ", im Text eingebettet" if file.inline }})<br>{% else %}keine{% endfor %}</dd>
   </dl>
-  {% if excerpt %}<h3>Textauszug</h3><pre>{{ excerpt }}</pre>{% endif %}
+  {% if excerpt %}
+  {% if excerpt.truncated %}<p class="note error">Der Text ist gekürzt. Es wird mehr gesendet, als hier steht.</p>{% endif %}
+  {% if excerpt.plain_version is defined %}<p class="note error">Das Original enthält zwei verschiedene Texte. Welchen der Empfänger sieht, hängt von seinem Mailprogramm ab.</p>{% endif %}
+  <h3>{{ "Text der HTML-Fassung" if excerpt.plain_version is defined else "Text" }}</h3>
+  <pre>{{ excerpt.text or "(kein Text)" }}</pre>
+  {% if excerpt.plain_version is defined %}<h3>Text der einfachen Fassung</h3>
+  <pre>{{ excerpt.plain_version or "(kein Text)" }}</pre>{% endif %}
+  {% endif %}
 </section>
 {% endif %}
 {% if not sending %}<p class="note error">Der Versand ist angehalten. Die Mail geht erst raus, wenn du ihn unter Regeln einschaltest.</p>{% endif %}
