@@ -79,6 +79,14 @@ Gib Port 8443 nur im Heimnetz frei, nicht im Internet. Verwendest du einen Rever
 
 **Einstellungen:** Mit der ersten Änderung speichert die Konsole eine eigene Fassung unter `/data/console`. Ab dann haben Änderungen an der eingebundenen `settings.yaml` keine Wirkung mehr. Unter **Zugang** kannst du auf die eingebundene Datei zurücksetzen. Neue Einstellungen prüft der Server zuerst und übernimmt sie dann ohne Neustart. Auch Passwörter und private Schlüssel aus der Konsole liegen in `/data/console`. Schütze Sicherungen dieses Verzeichnisses entsprechend.
 
+**Statusabfrage für ein Dashboard:** Unter **Zugang** schaltest du `GET /status/v1` ein und erhältst einmalig ein eigenes Token. Ein Dashboard wie Home Assistant schickt es als `Authorization: Bearer <Token>` und bekommt Zustand, einen Satz und Zahlen:
+
+```json
+{"schema": 1, "state": "warning", "text": "1 Mail wartet auf Freigabe", "values": {"awaiting_approval": 1, "sent_24h": 3, "unclear_24h": 0, "certificate_days": 211}, "updated": "2027-01-01T12:00:00Z"}
+```
+
+`state` ist `ok`, `warning` oder `error`. Im Entwurfsmodus ist `values` leer, `certificate_days` erscheint nur mit S/MIME-Zertifikat. Das Token kann nichts freigeben, senden oder ändern. Ohne Token gibt es die Abfrage nicht.
+
 **Nicht in der Konsole:** OpenAI-Key, Tunnel-ID und Tunnel-Token gehören auch zum Container `tunnel-client`. Du änderst sie weiterhin in dessen Dateien.
 
 **Passwort vergessen:** Rufe `docker compose exec mail-sender python /app/container_server.py reset-console-password` auf und öffne die Konsole. Der neue Einrichtungscode steht im Log.

@@ -26,6 +26,7 @@ from config_store import ConfigStore
 from console_auth import ConsoleAuth
 from forward_message import inspect_source
 from runtime import Runtime
+from status_report import StatusAccess
 from test_portable_send_api import _send_config
 from test_runtime import Harness, _names
 
@@ -85,7 +86,7 @@ def browser(tmp_path, monkeypatch):
     auth = ConsoleAuth(store.root, announce=lines.append)
     runtime = Runtime(store, container_server.build_app)
     with Harness(runtime) as harness:
-        browser = Browser(console.Console(runtime, auth).app(), runtime, store, auth)
+        browser = Browser(console.Console(runtime, auth, StatusAccess(store.root)).app(), runtime, store, auth)
         browser.harness, browser.log = harness, lines
         browser.http.get("/setup")
         response = browser.http.post("/setup", headers={"Origin": BASE}, data={
@@ -113,7 +114,7 @@ def _mail(browser, body="Hello", **kwargs):
 
 
 ROUTES = [route for route in console.Console(type("R", (), {"store": None, "error": None})(), None).app().routes
-          if route.path not in ("/login", "/setup", "/console.css")]
+          if route.path not in ("/login", "/setup", "/console.css", "/status/v1")]
 
 
 @pytest.mark.parametrize("route", ROUTES, ids=lambda route: f"{sorted(route.methods)[-1]} {route.path}")
@@ -450,3 +451,123 @@ def test_body_limit_counts_received_bytes_not_the_declared_length(browser):
     finally:
         server.should_exit = True
         thread.join(10)
+
+
+def _status(browser, token=None, **headers):
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return browser.http.get("/status/v1", headers=headers)
+
+
+def _status_token(browser):
+    response = browser.post("/access/status-token", form="/access")
+    return re.search(r"<pre>([^<]+)</pre>", response.text)[1]
+
+
+def test_status_is_off_until_a_token_exists_and_after_it_is_removed(browser):
+    assert _status(browser, "guess").status_code == 404
+    first = _status_token(browser)
+    assert first not in browser.page("/access")
+    assert all(first.encode() not in path.read_bytes() for path in browser.store.root.iterdir() if path.is_file())
+    second = _status_token(browser)
+    assert _status(browser, first).status_code == 401 and _status(browser, second).status_code == 200
+    # A session in the browser does not replace the token.
+    assert _status(browser).status_code == 401
+    browser.post("/access/status-token/remove", form="/access")
+    assert browser.messages()[0][0] == "ok"
+    assert _status(browser, second).status_code == 404
+
+
+def test_status_token_opens_nothing_else(browser):
+    token = _status_token(browser)
+    assert _names(browser.harness, token) == 401
+    browser.http.cookies.clear()
+    header = {"Authorization": f"Bearer {token}"}
+    for path in ("/", "/queue", "/access", "/history"):
+        assert browser.http.get(path, headers=header).headers["location"] == "/login"
+    assert browser.http.post("/status/v1", headers={**header, "Origin": BASE}, data={}).status_code == 405
+
+
+def test_status_counts_without_naming_anything(browser):
+    token = _status_token(browser)
+    report = _status(browser, token).json()
+    assert set(report) == {"schema", "state", "text", "values", "updated"}
+    assert report["values"] == {"awaiting_approval": 0, "sent_24h": 0, "unclear_24h": 0}
+    rid, _ = _mail(browser)
+    response = _status(browser, token)
+    assert response.json()["state"] == "warning" and response.json()["text"] == "1 Mail wartet auf Freigabe"
+    assert response.json()["values"]["awaiting_approval"] == 1
+    for private in ("example.invalid", "Dinner", "Hello", rid, "fixture"):
+        assert private not in response.text
+
+
+def test_status_separates_sent_from_unclear(browser):
+    from audit import execute_once
+
+    token = _status_token(browser)
+    for status in ("accepted", "partially_accepted", "not_sent", "delivery_unknown", "processing_or_unknown"):
+        execute_once(browser.config, str(uuid4()), {"n": status}, lambda status=status: {"status": status})
+    report = _status(browser, token).json()
+    assert report["values"] == {"awaiting_approval": 0, "sent_24h": 2, "unclear_24h": 2}
+    assert report["state"] == "warning" and "unklar" in report["text"]
+
+
+def test_status_counts_a_send_that_ended_before_it_was_recorded(browser, monkeypatch):
+    token = _status_token(browser)
+    rid, digest = _mail(browser)
+    gate.approve(browser.config, rid, digest)
+
+    def killed(*args):
+        raise RuntimeError("The process ended here")
+
+    monkeypatch.setattr(gate, "execute_once", killed)
+    assert gate.dispatch(browser.config, rid, lambda **message: None)["status"] == "processing_or_unknown"
+    report = _status(browser, token).json()
+    assert report["values"] == {"awaiting_approval": 0, "sent_24h": 0, "unclear_24h": 1}
+    assert report["state"] == "warning" and "unklar" in report["text"]
+
+
+def test_status_reports_that_the_mail_service_did_not_start(browser):
+    token = _status_token(browser)
+    browser.runtime.error = "Password file /private/smtp is missing."
+    response = _status(browser, token)
+    assert (response.json()["state"], response.json()["values"]) == ("error", {})
+    assert "private" not in response.text
+
+
+def test_status_in_draft_mode_and_with_damaged_settings(browser):
+    token = _status_token(browser)
+    browser.post("/servers", {key: value for key, value in SERVERS.items() if key != "send_mode"})
+    report = _status(browser, token).json()
+    assert (report["state"], report["values"]) == ("ok", {})
+    browser.store.managed.write_text("version: [")
+    report = _status(browser, token).json()
+    assert (report["state"], report["values"]) == ("error", {})
+
+
+def test_status_reports_the_certificate(browser, tmp_path):
+    from status_report import report as build
+
+    settings = browser.store.load()
+    now = datetime.now(timezone.utc)
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Fixture")])
+
+    def signed(days):
+        cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                .serial_number(1).not_valid_before(now - timedelta(days=90)).not_valid_after(now + timedelta(days=days))
+                .sign(key, hashes.SHA256()))
+        (tmp_path / "s.p12").write_bytes(pkcs12.serialize_key_and_certificates(
+            b"f", key, cert, None, serialization.BestAvailableEncryption(b"pw")))
+        (tmp_path / "pw").write_bytes(b"pw\n")
+        raw = settings.model_dump()
+        raw["identities"]["fixture"]["signing"] = {
+            "certificate_file": str(tmp_path / "s.p12"), "password_file": str(tmp_path / "pw")}
+        return type(settings).model_validate(raw)
+
+    assert build(signed(200))["values"]["certificate_days"] in (199, 200)
+    assert "läuft bald ab" in build(signed(20))["text"]
+    assert "abgelaufen" in build(signed(-2))["text"]
+    unreadable = signed(200)
+    (tmp_path / "pw").write_bytes(b"wrong")
+    assert "nicht lesbar" in build(unreadable)["text"]
