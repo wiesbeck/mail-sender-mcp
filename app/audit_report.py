@@ -202,7 +202,7 @@ def register_audit_report(mcp, config):
     from mcp.types import ToolAnnotations
     init_events(config)
 
-    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
     def get_audit_report(start_utc: str, end_utc: str) -> dict:
         """Read Mail Sender audit statistics for an ISO-8601 interval (max 8 days).
 
