@@ -23,11 +23,12 @@ Read `README.md`, `INSTALLATION.md` and the nearest module before editing. For a
 Use Python 3.13 in a virtual environment:
 
 ```sh
-python -m pip install -r app/requirements.txt pytest
+python -m pip install --require-hashes -r app/requirements.txt
+python -m pip install pytest
 python -m pytest -q
 ```
 
-For changes to the image or startup, also build it and run `scripts/smoke-container.sh <image> <platform>`. A new module in `app/` must be allowed in `.dockerignore`. Report what you ran and what you could not check.
+For changes to the image or startup, also build it and run `scripts/smoke-container.sh <image> <platform>`. A new module in `app/` must be allowed in `.dockerignore`. Packages and the base image are pinned. Change a pin only as described in `docs/RELEASING.md`. Report what you ran and what you could not check.
 
 ## Approval
 
