@@ -512,6 +512,29 @@ def test_status_separates_sent_from_unclear(browser):
     assert report["state"] == "warning" and "unklar" in report["text"]
 
 
+def test_status_counts_a_send_that_ended_before_it_was_recorded(browser, monkeypatch):
+    token = _status_token(browser)
+    rid, digest = _mail(browser)
+    gate.approve(browser.config, rid, digest)
+
+    def killed(*args):
+        raise RuntimeError("The process ended here")
+
+    monkeypatch.setattr(gate, "execute_once", killed)
+    assert gate.dispatch(browser.config, rid, lambda **message: None)["status"] == "processing_or_unknown"
+    report = _status(browser, token).json()
+    assert report["values"] == {"awaiting_approval": 0, "sent_24h": 0, "unclear_24h": 1}
+    assert report["state"] == "warning" and "unklar" in report["text"]
+
+
+def test_status_reports_that_the_mail_service_did_not_start(browser):
+    token = _status_token(browser)
+    browser.runtime.error = "Password file /private/smtp is missing."
+    response = _status(browser, token)
+    assert (response.json()["state"], response.json()["values"]) == ("error", {})
+    assert "private" not in response.text
+
+
 def test_status_in_draft_mode_and_with_damaged_settings(browser):
     token = _status_token(browser)
     browser.post("/servers", {key: value for key, value in SERVERS.items() if key != "send_mode"})

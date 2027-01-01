@@ -74,15 +74,20 @@ def _sent(config, since):
         states = dict(db.execute(
             "SELECT state, COUNT(*) FROM send_requests WHERE created_at>=? GROUP BY state",
             (datetime.fromtimestamp(since, timezone.utc).isoformat(),)).fetchall())
+        # Claimed for sending, but the process ended before the send was recorded. gate.status calls this unclear, too.
+        lost = db.execute("SELECT COUNT(*) FROM prepared_requests WHERE state='claimed' AND claimed_at>=? "
+                          "AND request_id NOT IN (SELECT request_id FROM send_requests)", (since,)).fetchone()[0]
     return (states.get("accepted", 0) + states.get("partially_accepted", 0),
-            sum(states.get(name, 0) for name in ("processing", "processing_or_unknown", "delivery_unknown")))
+            sum(states.get(name, 0) for name in ("processing", "processing_or_unknown", "delivery_unknown")) + lost)
 
 
-def report(settings):
-    """settings is None when the active settings cannot be used."""
+def report(settings, failed=False):
+    """settings is None when the active settings cannot be used. failed: the mail service did not start with them."""
     values = {}
     if settings is None:
         state, text = "error", "Die Einstellungen sind ungültig"
+    elif failed:
+        state, text = "error", "Der Maildienst ist mit diesen Einstellungen nicht gestartet"
     elif settings.mode != "send":
         state, text = "ok", "Nur Entwürfe, kein Versand"
     else:

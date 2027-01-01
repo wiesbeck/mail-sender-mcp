@@ -272,7 +272,7 @@ class Console:
             settings = self.store.load()
         except ConfigurationError:
             settings = None
-        return report(settings)
+        return report(settings, failed=self.runtime.error is not None)
 
     @staticmethod
     async def _form(request):
