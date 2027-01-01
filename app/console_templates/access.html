@@ -6,6 +6,9 @@
 {% if token %}
 <section class="card"><h2>Neuer Direkt-Token</h2><p>Er wird nur jetzt angezeigt. Der bisherige gilt nicht mehr.</p><pre>{{ token }}</pre></section>
 {% endif %}
+{% if status_token %}
+<section class="card"><h2>Neues Status-Token</h2><p>Es wird nur jetzt angezeigt. Ein bisheriges gilt nicht mehr.</p><pre>{{ status_token }}</pre></section>
+{% endif %}
 {% if settings %}
 <section class="card">
   <h2>Agenten</h2>
@@ -19,6 +22,14 @@
   <form method="post" action="/access/token">{{ f.hidden(csrf, revision) }}<button>Token erzeugen</button></form></details>
 </section>
 {% endif %}
+<section class="card">
+  <h2>Statusabfrage</h2>
+  <p>{{ "Eingeschaltet" if status_enabled else "Ausgeschaltet" }}</p>
+  <p class="quiet-text">Für ein Dashboard wie Home Assistant: <code>GET /status/v1</code> liefert Zustand und Zahlen, keine Adressen und keinen Mailinhalt. Das Token kann nichts freigeben, senden oder ändern.</p>
+  <details><summary>{{ "Token erneuern" if status_enabled else "Einschalten" }}</summary>
+  <form method="post" action="/access/status-token"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Status-Token erzeugen</button></form></details>
+  {% if status_enabled %}<form method="post" action="/access/status-token/remove"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">Ausschalten</button></form>{% endif %}
+</section>
 <form method="post" action="/access/password" class="card">
   <h2>Passwort der Konsole</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">

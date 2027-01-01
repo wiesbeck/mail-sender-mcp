@@ -20,7 +20,7 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers, MutableHeaders, UploadFile
 from starlette.exceptions import HTTPException
-from starlette.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 import gate
@@ -32,6 +32,7 @@ from container_config import ConfigurationError, ContainerSettings, load_setting
 from container_server import send_config
 from imap_store import check_imap
 from mailer import check_smtp
+from status_report import StatusAccess, report
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -192,10 +193,11 @@ class Limits:
 
 
 class Console:
-    def __init__(self, runtime, auth):
+    def __init__(self, runtime, auth, status=None):
         self.runtime = runtime
         self.store = runtime.store
         self.auth = auth
+        self.status = status
         self._changes = threading.Lock()
         runtime.on_drained = self._drained
         self._pages = Environment(
@@ -234,6 +236,8 @@ class Console:
             ("/identities/{identity}/remove", self.remove_identity, post),
             ("/rules", self.rules, get), ("/rules", self.save_rules, post),
             ("/access", self.access, get), ("/access/token", self.new_token, post),
+            ("/access/status-token", self.new_status_token, post),
+            ("/access/status-token/remove", self.remove_status_token, post),
             ("/access/password", self.change_password, post), ("/access/reset", self.reset, post),
             ("/logout", self.log_out, post),
         ]
@@ -242,6 +246,7 @@ class Console:
             Route("/login", self._public(self.login), methods=["GET", "POST"]),
             Route("/setup", self._public(self.setup), methods=["GET", "POST"]),
             Route("/console.css", self._stylesheet),
+            Route("/status/v1", self._status, methods=["GET"]),
         ]
         app = Starlette(routes=table)
         app.add_middleware(Limits)
@@ -249,6 +254,25 @@ class Console:
 
     async def _stylesheet(self, _request):
         return Response((_HERE / "console_templates" / "console.css").read_bytes(), media_type="text/css")
+
+    async def _status(self, request):
+        """For a dashboard. Neither a session nor the MCP token opens it, and it opens nothing else."""
+        if self.status is None or not self.status.enabled:
+            return PlainTextResponse("Nicht gefunden", 404)
+        if not self.status.allows(request.headers.getlist("authorization")):
+            return JSONResponse({"error": "Authentication required"}, 401, {"WWW-Authenticate": "Bearer"})
+        try:
+            return JSONResponse(await run_in_threadpool(self._report))
+        except Exception as exc:
+            logger.error("Status report failed: %s", type(exc).__name__)
+            return JSONResponse({"error": "Status unavailable"}, 503)
+
+    def _report(self):
+        try:
+            settings = self.store.load()
+        except ConfigurationError:
+            settings = None
+        return report(settings)
 
     @staticmethod
     async def _form(request):
@@ -289,8 +313,8 @@ class Console:
         if call.request.method == "GET":
             return self._page(call, "error.html", 500)
         back = call.request.url.path
-        for suffix in ("/check", "/token", "/password", "/reset", "/certificate/remove", "/certificate", "/remove",
-                       "/approve", "/reject"):
+        for suffix in ("/status-token/remove", "/status-token", "/check", "/token", "/password", "/reset",
+                       "/certificate/remove", "/certificate", "/remove", "/approve", "/reject"):
             back = back.removesuffix(suffix)
         return RedirectResponse(back, 303)
 
@@ -677,8 +701,12 @@ class Console:
             settings = self.store.load()
         except ConfigurationError:
             settings = None
-        return self._page(call, "access.html", settings=settings, revision=self.store.revision(), token=None,
-                          minimum=MIN_PASSWORD, managed=self.store.active == self.store.managed)
+        return self._access_page(call, settings)
+
+    def _access_page(self, call, settings, **shown):
+        return self._page(call, "access.html", settings=settings, revision=self.store.revision(),
+                          minimum=MIN_PASSWORD, managed=self.store.active == self.store.managed,
+                          status_enabled=self.status is not None and self.status.enabled, **shown)
 
     def new_token(self, call):
         token = secrets.token_urlsafe(32)
@@ -687,8 +715,22 @@ class Console:
             raw["access"]["direct_token_file"] = self.store.add_file("direct-token", token.encode("ascii"))
 
         self._change(call, change)
-        return self._page(call, "access.html", settings=self.store.load(), revision=self.store.revision(),
-                          token=token, minimum=MIN_PASSWORD, managed=True)
+        return self._access_page(call, self.store.load(), token=token)
+
+    def new_status_token(self, call):
+        token = self.status.create()
+        self._record("console_status_token", "created")
+        try:
+            settings = self.store.load()
+        except ConfigurationError:
+            settings = None
+        return self._access_page(call, settings, status_token=token)
+
+    def remove_status_token(self, call):
+        self.status.revoke()
+        self._record("console_status_token", "removed")
+        call.say("Die Statusabfrage ist ausgeschaltet. Das bisherige Token gilt nicht mehr.")
+        return RedirectResponse("/access", 303)
 
     def reset(self, call):
         with self._changes:
@@ -709,7 +751,7 @@ def start_console(runtime):
     auth.ensure_setup_code()
     print(f"Mail Sender console: https://<docker-host>:{PORT} SHA-256 fingerprint {fingerprint}", flush=True)
     server = uvicorn.Server(uvicorn.Config(
-        Console(runtime, auth).app(), host="0.0.0.0", port=PORT, access_log=False, lifespan="off",
+        Console(runtime, auth, StatusAccess(root)).app(), host="0.0.0.0", port=PORT, access_log=False, lifespan="off",
         ssl_certfile=str(cert), ssl_keyfile=str(key), server_header=False))
     thread = threading.Thread(target=server.run, name="console", daemon=True)
     thread.start()

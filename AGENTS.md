@@ -13,7 +13,8 @@ Read `README.md`, `INSTALLATION.md` and the nearest module before editing. For a
 - Draft mode is the default. Sending, forwarding and the web console are off until the operator enables them.
 - An agent can neither approve its own mail nor change the settings. Approval stays separate from the MCP access and is bound to the content that was shown.
 - The same `request_id` never creates a second draft or sends a second mail. Report an unclear outcome as unclear and do not retry it blindly.
-- Passwords and private keys never appear in pages, logs or tool responses. The only exception is a newly created direct token, shown once.
+- Passwords and private keys never appear in pages, logs or tool responses. The only exception is a newly created direct or status token, shown once.
+- The status token opens `GET /status/v1` only. The report holds a state, a fixed sentence and counts, never an address, a subject or a name.
 - Invalid settings must not replace working ones.
 - Inbox access for forwarding is read-only.
 - Existing installations keep their behavior after an update unless the operator changes a setting.

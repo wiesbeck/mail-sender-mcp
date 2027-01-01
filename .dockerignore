@@ -22,5 +22,6 @@
 !app/console.py
 !app/console_auth.py
 !app/runtime.py
+!app/status_report.py
 !app/console_templates/
 !app/console_templates/*
