@@ -1,0 +1,5 @@
+mcp>=1.30,<2
+anyio>=4.9,<5
+cryptography>=51,<52
+PyYAML>=6,<7
+jinja2>=3.1,<4

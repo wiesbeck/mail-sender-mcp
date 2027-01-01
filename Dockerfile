@@ -1,4 +1,5 @@
-FROM python:3.13-slim
+# Index digest, so that it covers amd64 and arm64. docs/RELEASING.md says when and how to change it.
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
 LABEL org.opencontainers.image.licenses="MIT"
 
@@ -15,7 +16,7 @@ COPY app/requirements.txt /app/requirements.txt
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates openssl \
     && apt-get clean \
-    && pip install --no-cache-dir -r /app/requirements.txt \
+    && pip install --no-cache-dir --require-hashes -r /app/requirements.txt \
     && mkdir -p /config /data \
     && chown 10001:10001 /data
 
